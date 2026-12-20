@@ -7,6 +7,7 @@ import type {
 import { NodeOperationError } from 'n8n-workflow';
 
 import { oneAiApiRequest } from '../../transport';
+import { DEFAULT_IMAGE_MODEL, usableImageModel } from './imageModels';
 
 interface ImageEditResponse {
 	data: Array<{ b64_json: string; revised_prompt?: string }>;
@@ -104,11 +105,13 @@ export const description: INodeProperties[] = [
 				name: 'model',
 				type: 'options',
 				options: [
-					{ name: 'GPT Image 1', value: 'gpt-image-1' },
-					{ name: 'GPT Image 1 Mini', value: 'gpt-image-1-mini' },
-					{ name: 'GPT Image 1.5', value: 'gpt-image-1.5' },
+					{ name: 'Gemini 3.1 Flash Image', value: 'gemini-3.1-flash-image' },
+					{ name: 'GPT Image 1 (Retired, Uses GPT Image 2)', value: 'gpt-image-1' },
+					{ name: 'GPT Image 1 Mini (Retired, Uses GPT Image 2)', value: 'gpt-image-1-mini' },
+					{ name: 'GPT Image 1.5 (Retired, Uses GPT Image 2)', value: 'gpt-image-1.5' },
+					{ name: 'GPT Image 2', value: 'gpt-image-2' },
 				],
-				default: 'gpt-image-1.5',
+				default: 'gpt-image-2',
 				description: 'The image model to use for editing',
 			},
 			{
@@ -204,9 +207,8 @@ export async function execute(
 		image_b64: sourceBuffer.toString('base64'),
 		image_mime_type: imageMimeType,
 	};
-	if (additionalOptions.model) {
-		body.model = additionalOptions.model;
-	}
+	const model = usableImageModel(additionalOptions.model);
+	body.model = model;
 	if (additionalOptions.size) {
 		body.size = additionalOptions.size;
 	}
@@ -219,7 +221,8 @@ export async function execute(
 	if (additionalOptions.n !== undefined) {
 		body.n = additionalOptions.n;
 	}
-	if (additionalOptions.inputFidelity) {
+	// GPT Image 2 refuses the parameter outright.
+	if (additionalOptions.inputFidelity && model !== DEFAULT_IMAGE_MODEL) {
 		body.input_fidelity = additionalOptions.inputFidelity;
 	}
 

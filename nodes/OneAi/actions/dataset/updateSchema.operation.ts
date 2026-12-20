@@ -1,30 +1,25 @@
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
-import { oneAiApiRequest } from '../../transport';
-import {
-	columnDefinitionValues,
-	extractColumns,
-	extractRenames,
-	splitList,
-	type ColumnDefinition,
-	type RenameColumn,
-	type UpdateSchemaResponse,
-} from './helpers';
+import { columnDefinitionValues } from './helpers';
 
 /**
- * `PATCH /api/spaces/{spaceId}/tables/{tableName}`, body
- * `{ addColumns?, dropColumns?, renameColumns?, description? }`, `additionalProperties: false`,
- * nothing required.
- *
- * This is how a workflow absorbs an upstream schema change deliberately. The alternative - having
- * `datasetRow:append` add a column when it meets an unknown key - is rejected: the API's rejection
- * of an unknown column is information that the source shape moved, and a node that swallows it
- * lets the dataset's schema become whatever anything ever sent it.
- *
- * `description` is tri-state in the spec: "Set the table's description (string), clear it (null),
- * or omit to leave it unchanged." That is why there are two fields for it.
+ * oneAI removed `PATCH /api/spaces/{spaceId}/tables/{tableName}` without a replacement. The
+ * operation and its parameters stay so saved `typeVersion: 1` workflows still load; running it
+ * says what happened.
  */
 export const description: INodeProperties[] = [
+	{
+		displayName: 'oneAI no longer supports changing a dataset schema through its API',
+		name: 'updateSchemaRemovedNotice',
+		type: 'notice',
+		default: '',
+		displayOptions: {
+			show: {
+				resource: ['dataset'],
+				operation: ['updateSchema'],
+			},
+		},
+	},
 	{
 		displayName: 'Space ID',
 		name: 'spaceId',
@@ -152,73 +147,9 @@ export async function execute(
 	this: IExecuteFunctions,
 	index: number,
 ): Promise<INodeExecutionData[]> {
-	const spaceId = this.getNodeParameter('spaceId', index) as string;
-	const tableName = this.getNodeParameter('tableName', index) as string;
-	const updateFields = this.getNodeParameter('updateFields', index) as {
-		addColumns?: unknown;
-		clearDescription?: boolean;
-		description?: string;
-		dropColumns?: string;
-		renameColumns?: unknown;
-	};
-
-	// `additionalProperties: false`, so only send what the author actually filled in.
-	const body: {
-		addColumns?: ColumnDefinition[];
-		dropColumns?: string[];
-		renameColumns?: RenameColumn[];
-		description?: string | null;
-	} = {};
-
-	const addColumns = extractColumns(updateFields.addColumns);
-	if (addColumns.length > 0) {
-		body.addColumns = addColumns;
-	}
-
-	const dropColumns = splitList(updateFields.dropColumns ?? '');
-	if (dropColumns.length > 0) {
-		body.dropColumns = dropColumns;
-	}
-
-	const renameColumns = extractRenames(updateFields.renameColumns);
-	if (renameColumns.length > 0) {
-		body.renameColumns = renameColumns;
-	}
-
-	if (updateFields.clearDescription === true) {
-		body.description = null;
-	} else if (updateFields.description) {
-		body.description = updateFields.description;
-	}
-
-	if (Object.keys(body).length === 0) {
-		throw new NodeOperationError(
-			this.getNode(),
-			'Update Fields is empty, so this operation would change nothing',
-			{
-				itemIndex: index,
-				description:
-					'Add at least one of Add Columns, Drop Columns, Rename Columns, Description or Clear Description.',
-			},
-		);
-	}
-
-	const response = (await oneAiApiRequest.call(this, {
-		method: 'PATCH',
-		endpoint: `/api/spaces/${encodeURIComponent(spaceId)}/tables/${encodeURIComponent(tableName)}`,
-		body,
-	})) as UpdateSchemaResponse;
-
-	return [
-		{
-			json: {
-				tableId: response.tableId,
-				columns: response.columns,
-				version: response.version,
-				tableName,
-				spaceId,
-			},
-			pairedItem: { item: index },
-		},
-	];
+	throw new NodeOperationError(this.getNode(), 'oneAI removed changing a dataset schema', {
+		itemIndex: index,
+		description:
+			'The oneAI API no longer offers this. Change the columns in oneAI itself, or create a new dataset with the columns you need.',
+	});
 }

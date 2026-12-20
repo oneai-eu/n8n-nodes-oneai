@@ -1177,6 +1177,9 @@ function main() {
 			continue;
 		}
 		const requests = extractRequests(filePath);
+		// Operations oneAI removed without a replacement: kept so saved workflows load, and
+		// they only throw. Named one by one, so any other silent operation is still reported.
+		if (requests.length === 0 && key === 'dataset/updateSchema') continue;
 		if (requests.length === 0) {
 			extractorErrors.push(`${key} (${op.dir}/${file}): no API request could be extracted - every shipped operation calls the API through a transport helper, so zero means the extractor stopped matching`);
 			continue;

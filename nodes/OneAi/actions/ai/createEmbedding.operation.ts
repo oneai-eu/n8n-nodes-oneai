@@ -25,9 +25,9 @@ export const description: INodeProperties[] = [
 		name: 'model',
 		type: 'string',
 		required: true,
-		default: 'text-embedding-3-small',
+		default: 'oneai-embed',
 		description:
-			'The embedding model ID to use. Common values: text-embedding-3-small, text-embedding-3-large.',
+			'The embedding model ID to use. oneAI cloud serves oneai-embed (2560 dimensions); a self-hosted instance may name its model differently.',
 		displayOptions: {
 			show: {
 				resource: ['ai'],

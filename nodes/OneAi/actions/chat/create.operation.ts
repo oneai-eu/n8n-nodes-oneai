@@ -1,4 +1,5 @@
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 import { oneAiApiRequest } from '../../transport';
 
 /**
@@ -55,7 +56,8 @@ export const description: INodeProperties[] = [
 				name: 'agentId',
 				type: 'string',
 				default: '',
-				description: 'Agent to use for this chat. Mutually exclusive with the persona ID.',
+				description:
+					'No longer supported: oneAI runs agents only inside workflows. Leave empty.',
 			},
 			{
 				displayName: 'Persona ID',
@@ -84,7 +86,6 @@ export async function execute(
 		spaceId: string;
 		origin: string;
 		personaId?: string;
-		agentId?: string;
 	} = {
 		name,
 		spaceId,
@@ -94,7 +95,10 @@ export async function execute(
 	};
 
 	if (additionalFields.agentId) {
-		body.agentId = additionalFields.agentId;
+		throw new NodeOperationError(this.getNode(), 'oneAI no longer assigns agents to chats', {
+			itemIndex: index,
+			description: 'Agents now run only inside oneAI workflows. Remove Agent ID from this node.',
+		});
 	}
 	if (additionalFields.personaId) {
 		body.personaId = additionalFields.personaId;

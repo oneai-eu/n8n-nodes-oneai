@@ -31,10 +31,8 @@ type SpaceFolderEntry = {
 };
 
 /**
- * `GET /api/spaces/{spaceId}/files/folder` declares exactly two parameters, `spaceId` and
- * `folder`. There is no `page` or `pageSize`, so this operation deliberately ships **without**
- * Return All / Limit - a deviation from `space:listFiles` next door, because a limit control on an
- * endpoint that cannot paginate would be a lie about what the node does.
+ * `GET /api/spaces/{spaceId}/files/folder` pages by cursor. This operation has always returned
+ * the whole folder, so it follows `nextCursor` to the end rather than adding Return All / Limit.
  *
  * `orgPagesExhausted` is a response-level flag and is carried onto every emitted row. The spec
  * calls it "org out of its monthly pages - pending vision-page files are queued for leftover
@@ -92,14 +90,23 @@ export async function execute(
 		qs.folder = folder;
 	}
 
-	const response = await oneAiApiRequest.call(this, {
-		method: 'GET',
-		endpoint: `/api/spaces/${encodeURIComponent(spaceId)}/files/folder`,
-		qs,
-	});
-
-	const entries = (response.items as SpaceFolderEntry[]) || [];
-	const orgPagesExhausted = response.orgPagesExhausted as boolean;
+	const entries: SpaceFolderEntry[] = [];
+	let orgPagesExhausted = false;
+	let cursor: string | undefined;
+	do {
+		const response = await oneAiApiRequest.call(this, {
+			method: 'GET',
+			endpoint: `/api/spaces/${encodeURIComponent(spaceId)}/files/folder`,
+			qs: cursor ? { ...qs, cursor } : qs,
+		});
+		entries.push(...((response.items as SpaceFolderEntry[]) || []));
+		// Renamed by oneAI; the emitted key keeps its name so saved expressions still resolve.
+		orgPagesExhausted = Boolean(
+			response.orgIndexingTokensExhausted ?? response.orgPagesExhausted,
+		);
+		const next = response.nextCursor as string | null | undefined;
+		cursor = next && next !== cursor ? next : undefined;
+	} while (cursor);
 
 	const rows = entries.map((entry) => ({ ...entry, orgPagesExhausted }));
 

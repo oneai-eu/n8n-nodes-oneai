@@ -143,7 +143,7 @@ oneData tables inside a space: schema, CSV import and export. A dataset lives in
 | Import CSV    | Bulk-append the rows of a CSV file to a dataset                                        |
 | List          | List the datasets in a space with their columns and row counts                         |
 | List Spaces   | List the spaces that hold datasets, to get a space ID for the other dataset operations |
-| Update Schema | Add, drop or rename a dataset's columns                                                |
+| Update Schema | Removed by oneAI: running this returns an error                                        |
 
 **List Spaces** exists so a workflow can discover its datasets instead of carrying a space ID pasted in by hand. It lists only the spaces whose provider is oneData — the provider is pinned by the operation, not offered as a parameter, because an author who wants the other providers wants `Space > List` — and every item carries a top-level `spaceId`. That is exactly the input `Dataset > List` takes, so `List Spaces → List → Dataset Row > Append` composes with no glue node between the steps: n8n's own item loop fans the middle step out over every space.
 
@@ -155,7 +155,7 @@ Rows in a oneData table. See [Working with datasets](#working-with-datasets) bel
 
 | Operation   | Description                                                      |
 | ----------- | ---------------------------------------------------------------- |
-| Append      | Append one row per input item and return each new row ID         |
+| Append      | Append one row per input item                                    |
 | Append Many | Append every input item in a single CSV request, without row IDs |
 | Delete      | Delete rows from a dataset by their IDs                          |
 | List        | List a dataset's rows, each with its row ID                      |
@@ -248,16 +248,16 @@ Two operations write rows, and they are separate operations rather than one oper
 | --- | --- | --- |
 | requests | one per input item | **one for the whole input**, as a CSV import |
 | output | one item per input item | **a single item** for the whole batch |
-| row IDs | ✅ each output carries its new `rowId` | ❌ none — the import response has no IDs |
-| types | preserved: a `BIGINT` column reads back as the number `36` | **not preserved: the same column reads back as the string `"41"`** |
+| row IDs | ❌ none on current oneAI (`rowId` is `null`) — read them with `List` | ❌ none |
+| types | taken from the JSON value | converted from CSV text by the column's type |
 | failure | per item, so the node's **On Error → Continue** setting is meaningful | one atomic transaction — one bad row rejects the whole batch |
 | volume | 1 000 items cost 1 000 HTTP calls | 1 000 items cost 1 call |
 
-**Use `Append`** when the workflow will touch these rows again — an `Update` or a `Delete` needs the `rowId`, and only `Append` gives you one — or when the column types have to survive.
+**Use `Append`** when the column types have to survive, or when you want errors per row. To `Update` or `Delete` afterwards, get the `rowId` from `Dataset Row > List`.
 
 **Use `Append Many`** for volume, when the rows are write-and-forget.
 
-🔴 **The type difference is real and is not papered over.** A CSV cell carries no type, and the import does not coerce it to the column's declared type. In a table with a `BIGINT age` column, rows written by `Append` read back as numbers and rows written by `Append Many` read back as strings — from the same column of the same table. A downstream `{{ $json.age + 1 }}` therefore *adds* on one path and *concatenates* on the other. The node does not guess a coercion, because coercing sometimes is worse than never coercing; pick the operation deliberately, or normalise with a Code or Set node.
+A `BIGINT` column reads back as a number whichever operation wrote it. `BOOLEAN` values read back as `1` / `0`, and `JSON` values as a text string.
 
 Because `Append Many` makes one request for the whole input, expressions in its **Space ID** and **Table Name** are evaluated against the **first item only**.
 
@@ -267,7 +267,7 @@ Because `Append Many` makes one request for the whole input, expressions in its 
 
 With that switch off the node lists the space's datasets first and fails with a named error if the name does not exist. That check is not decoration: the API answers `200` to an import into a mistyped table name, and the rows land in a new empty shadow table with nothing reported anywhere.
 
-Unknown columns are rejected by oneAI rather than added silently. `Dataset > Update Schema` is where columns get added, dropped or renamed.
+Unknown columns are rejected by oneAI rather than added silently. oneAI no longer offers schema changes through its API, so add, drop or rename columns in oneAI itself.
 
 ### Supplying values
 
@@ -279,6 +279,10 @@ Unknown columns are rejected by oneAI rather than added silently. `Dataset > Upd
 
 `Dataset Row > List` returns each row flattened with its `rowId` at the top level, which is what `Update` and `Delete` expect. Turning **Simplify** off returns the raw `{ id, data }` shape instead — worth doing if the table has a column literally named `rowId`.
 
+## Models
+
+`AI > Generate Image` and `AI > Edit Image` use `gpt-image-2` when no model is chosen; a saved `gpt-image-1`, `gpt-image-1-mini` or `gpt-image-1.5`, which OpenAI has retired, is replaced by it. `AI > Create Embedding` defaults to `oneai-embed` (2560 dimensions), so check the dimension of an existing vector store before writing into it.
+
 ## Binary data
 
 Operations that **write** a file into a binary property: `AI > Generate Image`, `AI > Edit Image`, `AI > Generate Speech`, `Artifact > Export PDF`, `Artifact > Export PPTX`, `Audit Log > Export`, `Chat > Get Blob`, `Dataset > Export CSV`, `Space > Download File`.
@@ -287,7 +291,9 @@ Operations that **read** one: `AI > Edit Image`, `AI > Transcribe Audio`, `Datas
 
 `Chat > Save Blob to Space` moves bytes **without** a binary property at either end: oneAI copies the blob into the space itself, so a large file never travels through n8n.
 
-`AI > Generate Speech` returns raw PCM — 24 kHz, 16-bit signed little-endian, mono, with no WAV or MP3 header. Downstream nodes that expect a playable file have to wrap or convert it.
+`AI > Generate Speech` speaks with oneAI's own models: pick the **Language** (German by default, English, French, Spanish or Italian), each with one fixed voice. **Voice** only applies if you set a custom **Model**. Workflows that used the former default `gpt-4o-mini-tts`, which OpenAI shuts down on 2027-01-06, now speak German unless Language is set.
+
+It returns raw PCM — 24 kHz, 16-bit signed little-endian, mono, with no WAV or MP3 header. Downstream nodes that expect a playable file have to wrap or convert it.
 
 ## Features
 
@@ -360,7 +366,7 @@ The node declares `typeVersion: 1`, which is what every workflow that uses it st
 
 Operations added in a release are additive and safe. Where a release has had to remove or change an operation — because the oneAI endpoint behind it no longer exists — it is named in that release's notes.
 
-**Failed requests and your credential.** When an HTTP request fails, the node strips the credential out of the underlying error before turning it into an n8n error, so a failed execution of this node does not carry your API key in its saved record. That scrub is ours and does not depend on the host: n8n 1.102.0 and later (which ship `n8n-workflow` 1.99.0 and later) already suppress it, and n8n 1.101.0 and earlier do not — measured by walking the thrown error's own properties on both. The scrub was verified on n8n 2.37.9, where it is belt and braces; no instance older than 1.102.0 was available to observe it doing the work. Note that this is a property of *this* node, not of your instance: on an n8n older than 1.102.0, treat a failed execution of any other credentialed node as containing that node's credential.
+**Failed requests and your credential.** When an HTTP request fails, the node strips the credential out of the underlying error before turning it into an n8n error, so a failed execution of this node does not carry your API key in its saved record. n8n 1.102.0 and later (which ship `n8n-workflow` 1.99.0 and later) also suppress it themselves. On n8n 1.101.0 and earlier the node's scrub is the only protection, and it has not been verified on a running instance that old, so upgrade if you can. This covers *this* node only: on an n8n older than 1.102.0, treat a failed execution of any other credentialed node as containing that node's credential.
 
 ## Development
 

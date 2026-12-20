@@ -1,4 +1,5 @@
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 import { oneAiApiRequest } from '../../transport';
 
 export const description: INodeProperties[] = [
@@ -42,7 +43,7 @@ export const description: INodeProperties[] = [
 				type: 'string',
 				default: '',
 				description:
-					'Agent to assign to this chat. Replaces any persona on the chat, and can only be changed before the first assistant response.',
+					'No longer supported: oneAI runs agents only inside workflows. Leave empty.',
 			},
 			{
 				displayName: 'Current Branch ID',
@@ -81,7 +82,6 @@ export async function execute(
 		name?: string;
 		currentBranchId?: string;
 		personaId?: string;
-		agentId?: string;
 	} = {};
 
 	if (updateFields.name) {
@@ -94,7 +94,10 @@ export async function execute(
 		body.personaId = updateFields.personaId;
 	}
 	if (updateFields.agentId) {
-		body.agentId = updateFields.agentId;
+		throw new NodeOperationError(this.getNode(), 'oneAI no longer assigns agents to chats', {
+			itemIndex: index,
+			description: 'Agents now run only inside oneAI workflows. Remove Agent ID from this node.',
+		});
 	}
 
 	const response = await oneAiApiRequest.call(this, {

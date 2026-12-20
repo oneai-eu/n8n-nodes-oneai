@@ -61,6 +61,8 @@ export async function execute(
 		language?: string;
 	};
 
+	// oneAI's Whisper picks its demuxer from this; without it every file is read as WebM.
+	const { mimeType } = this.helpers.assertBinaryData(index, binaryPropertyName);
 	const binaryBuffer = await this.helpers.getBinaryDataBuffer(index, binaryPropertyName);
 	const audioBase64 = binaryBuffer.toString('base64');
 
@@ -72,7 +74,7 @@ export async function execute(
 	const response = (await oneAiApiRequest.call(this, {
 		method: 'POST',
 		endpoint: '/api/transcribe',
-		body: { audio: audioBase64 },
+		body: { audio: audioBase64, ...(mimeType ? { mimeType } : {}) },
 		qs,
 	})) as unknown as TranscribeResponse;
 
