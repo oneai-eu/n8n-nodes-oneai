@@ -74,7 +74,11 @@ export async function execute(
 	const response = (await oneAiApiRequest.call(this, {
 		method: 'POST',
 		endpoint: '/api/transcribe',
-		body: { audio: audioBase64, ...(mimeType ? { mimeType } : {}) },
+		// n8n often records a generic type for a downloaded file; that would only mislead it.
+		body: {
+			audio: audioBase64,
+			...(mimeType && /^(audio|video)\//.test(mimeType) ? { mimeType } : {}),
+		},
 		qs,
 	})) as unknown as TranscribeResponse;
 

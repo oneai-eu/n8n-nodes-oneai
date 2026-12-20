@@ -88,6 +88,24 @@ function withoutCredential(error: unknown): JsonObject {
 }
 
 /**
+ * The reason oneAI gave for an error status, from a body that was requested as raw bytes.
+ * oneAI answers errors as JSON with a `message`; anything else is shown as short text.
+ */
+function reasonFromBody(body: unknown): string | undefined {
+	if (!(body instanceof ArrayBuffer) && !Buffer.isBuffer(body)) return undefined;
+	const text = Buffer.from(body as ArrayBuffer).toString('utf8').trim();
+	if (!text) return undefined;
+	try {
+		const parsed = JSON.parse(text) as { message?: unknown; error?: unknown };
+		const message = parsed.message ?? parsed.error;
+		if (typeof message === 'string') return message.slice(0, 300);
+	} catch {
+		// not JSON: fall through to the plain text
+	}
+	return text.slice(0, 300);
+}
+
+/**
  * Send one request to oneAI, retrying the failures `retry.ts` calls transient, and surface
  * anything else as a `NodeApiError` with the credential scrubbed.
  *
@@ -112,16 +130,27 @@ async function send(
 			// the same error as everyone else.
 			const status = (response as { statusCode?: number } | undefined)?.statusCode;
 			if (requestOptions.ignoreHttpStatusErrors && status !== undefined && status >= 400) {
-				throw Object.assign(new Error(`Request failed with status code ${status}`), {
-					httpCode: String(status),
-					response: { status, headers: (response as { headers?: IDataObject }).headers },
-				});
+				const reason = reasonFromBody((response as { body?: unknown }).body);
+				throw Object.assign(
+					new Error(`Request failed with status code ${status}${reason ? `: ${reason}` : ''}`),
+					{
+						httpCode: String(status),
+						reason,
+						response: { status, headers: (response as { headers?: IDataObject }).headers },
+					},
+				);
 			}
 			return response;
 		} catch (error) {
 			const delay = retryDelayMs({ error, retry, idempotent: retryable });
 			if (delay === undefined || this.getExecutionCancelSignal?.()?.aborted === true) {
-				throw new NodeApiError(this.getNode(), withoutCredential(error));
+				// n8n words a 403 itself; oneAI's own reason goes beside it, where a person looks.
+				const reason = (error as { reason?: unknown }).reason;
+				throw new NodeApiError(
+					this.getNode(),
+					withoutCredential(error),
+					typeof reason === 'string' && reason ? { description: reason } : {},
+				);
 			}
 			this.logger.warn(
 				`oneAI request ${requestOptions.method ?? 'GET'} ${requestOptions.url} failed transiently; retry ${retry} in ${delay} ms`,
@@ -223,13 +252,21 @@ export async function oneAiApiRequestRaw(
  * signature, and the storage host must never see the API key.
  */
 async function fetchFromStorage(this: IExecuteFunctions, url: string): Promise<Buffer> {
-	try {
-		const file = await this.helpers.httpRequest({ method: 'GET', url, encoding: 'arraybuffer' });
-		return Buffer.from(file as ArrayBuffer);
-	} catch (error) {
-		throw new NodeApiError(this.getNode(), withoutCredential(error), {
-			message: 'Downloading the file from oneAI storage failed',
-		});
+	for (let retry = 1; ; retry++) {
+		try {
+			const file = await this.helpers.httpRequest({ method: 'GET', url, encoding: 'arraybuffer' });
+			return Buffer.from(file as ArrayBuffer);
+		} catch (error) {
+			// A GET of a presigned URL is safe to repeat, under the same policy as the API hop.
+			const delay = retryDelayMs({ error, retry, idempotent: true });
+			if (delay === undefined || this.getExecutionCancelSignal?.()?.aborted === true) {
+				throw new NodeApiError(this.getNode(), withoutCredential(error), {
+					message: 'Downloading the file from oneAI storage failed',
+				});
+			}
+			this.logger.warn(`oneAI storage download failed transiently; retry ${retry} in ${delay} ms`);
+			await sleep(delay);
+		}
 	}
 }
 

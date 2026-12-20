@@ -106,6 +106,40 @@ describe('file download', () => {
 		const ctx = context({}, () => ({ statusCode: 404, headers: {}, body: new ArrayBuffer(0) }));
 		await assert.rejects(download(ctx), (error) => error.httpCode === '404');
 	});
+
+	it('keeps the reason oneAI gave for an error status', async () => {
+		const body = new TextEncoder().encode('{"message":"Forbidden: no access to file"}').buffer;
+		const ctx = context({}, () => ({ statusCode: 403, headers: {}, body }));
+		await assert.rejects(download(ctx), (error) => /no access to file/.test(error.description));
+	});
+
+	it('repeats a storage download that failed transiently', async () => {
+		const ctx = context({}, () => ({
+			statusCode: 302,
+			headers: { location: 'https://storage.example/signed' },
+			body: new ArrayBuffer(0),
+		}));
+		let attempts = 0;
+		ctx.helpers.httpRequest = async () => {
+			attempts++;
+			if (attempts === 1) throw Object.assign(new Error('unavailable'), { httpCode: '503' });
+			return new TextEncoder().encode('file').buffer;
+		};
+		assert.equal((await download(ctx)).toString(), 'file');
+		assert.equal(attempts, 2);
+	});
+});
+
+describe('list folder cursors', () => {
+	it('stops when the server hands out a cursor it already gave', async () => {
+		const cursors = ['a', 'b', 'a', 'b'];
+		const ctx = context({ spaceId: 's', folder: '' }, (_options, call) => ({
+			items: [{ name: `p${call}` }],
+			nextCursor: cursors[call - 1],
+		}));
+		const rows = await listFolder.execute.call(ctx, 0);
+		assert.equal(rows.length, 3);
+	});
 });
 
 describe('image models', () => {

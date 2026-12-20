@@ -93,6 +93,9 @@ export async function execute(
 	const entries: SpaceFolderEntry[] = [];
 	let orgPagesExhausted = false;
 	let cursor: string | undefined;
+	// A cursor seen twice would loop for ever, and a runaway listing would fill the memory.
+	const seenCursors = new Set<string>();
+	const MAX_PAGES = 1000;
 	do {
 		const response = await oneAiApiRequest.call(this, {
 			method: 'GET',
@@ -105,8 +108,9 @@ export async function execute(
 			response.orgIndexingTokensExhausted ?? response.orgPagesExhausted,
 		);
 		const next = response.nextCursor as string | null | undefined;
-		cursor = next && next !== cursor ? next : undefined;
-	} while (cursor);
+		cursor = next && !seenCursors.has(next) ? next : undefined;
+		if (cursor) seenCursors.add(cursor);
+	} while (cursor && seenCursors.size < MAX_PAGES);
 
 	const rows = entries.map((entry) => ({ ...entry, orgPagesExhausted }));
 
