@@ -1,4 +1,5 @@
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 import { oneAiApiRequest } from '../../transport';
 
 export const description: INodeProperties[] = [
@@ -72,22 +73,20 @@ export async function execute(
 		sourceMessageId?: string;
 	};
 
-	const body: {
-		name: string;
-		source?: {
-			chatId: string;
-			messageId: string;
-		};
-	} = {
-		name,
-	};
-
-	if (additionalFields.sourceChatId && additionalFields.sourceMessageId) {
-		body.source = {
-			chatId: additionalFields.sourceChatId,
-			messageId: additionalFields.sourceMessageId,
-		};
+	// oneAI only creates from a file in a space; a chat message as the source is refused.
+	if (additionalFields.sourceChatId || additionalFields.sourceMessageId) {
+		throw new NodeOperationError(
+			this.getNode(),
+			'oneAI cannot create an artifact from a chat message',
+			{
+				itemIndex: index,
+				description:
+					'Remove Source Chat ID and Source Message ID. To keep a file from a chat, use Chat > Save Blob to Space.',
+			},
+		);
 	}
+
+	const body = { name };
 
 	const response = await oneAiApiRequest.call(this, {
 		method: 'POST',

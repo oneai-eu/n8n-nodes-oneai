@@ -128,10 +128,10 @@ export const OPERATIONS: Record<string, OperationDefinition[]> = {
 		{ name: 'Import CSV', value: 'importCsv', description: 'Bulk-append the rows of a CSV file to a dataset', action: 'Import a CSV into a dataset', gateway: false },
 		{ name: 'List', value: 'list', description: 'List the datasets in a space with their columns and row counts', action: 'List datasets in space', gateway: false },
 		{ name: 'List Spaces', value: 'listSpaces', description: 'List the spaces that hold datasets, to get a space ID for the other dataset operations', action: 'List dataset spaces', gateway: false },
-		{ name: 'Update Schema', value: 'updateSchema', description: "Add, drop or rename a dataset's columns", action: 'Update a dataset schema', gateway: false },
+		{ name: 'Update Schema', value: 'updateSchema', description: 'Removed by oneAI: running this returns an error', action: 'Update a dataset schema (removed)', gateway: false },
 	],
 	datasetRow: [
-		{ name: 'Append', value: 'append', description: 'Append one row per input item and return each new row ID', action: 'Append a dataset row', gateway: false },
+		{ name: 'Append', value: 'append', description: 'Append one row per input item', action: 'Append a dataset row', gateway: false },
 		{ name: 'Append Many', value: 'appendMany', description: 'Append every input item in a single CSV request, without row IDs', action: 'Append many dataset rows', gateway: false },
 		{ name: 'Delete', value: 'delete', description: 'Delete rows from a dataset by their IDs', action: 'Delete dataset rows', gateway: false },
 		{ name: 'List', value: 'list', description: "List a dataset's rows, each with its row ID", action: 'List dataset rows', gateway: false },

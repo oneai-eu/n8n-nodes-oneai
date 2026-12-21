@@ -328,7 +328,7 @@ export function buildHeader(
 						itemIndex: rowIndex,
 						description:
 							`The table's columns are: ${columnNames.join(', ')}. ` +
-							'Add the column with the Dataset > Update Schema operation, or list the field under Options > Fields to Ignore.',
+							'Add the column in oneAI, or list the field under Options > Fields to Ignore.',
 					},
 				);
 			}

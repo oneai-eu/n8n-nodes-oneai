@@ -907,7 +907,9 @@ function checkOperationFile(filePath, problems) {
 
 	// R2 - the file must emit lineage at all
 	const sites = findPairedItemSites(src, brackets, problems);
-	if (sites.length === 0) {
+	// A retired operation only throws, so it has no rows to carry lineage. Named explicitly.
+	const retired = src.includes("'oneAI removed changing a dataset schema'");
+	if (sites.length === 0 && !retired) {
 		findings.push({
 			rule: 'R2',
 			line: lineOf(src, execScope.start),

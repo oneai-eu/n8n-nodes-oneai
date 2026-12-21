@@ -7,6 +7,7 @@ import type {
 import { NodeOperationError } from 'n8n-workflow';
 
 import { oneAiApiRequest } from '../../transport';
+import { usableImageModel } from './imageModels';
 
 interface ImageGenerationResponse {
 	data: Array<{ b64_json: string; revised_prompt?: string }>;
@@ -173,10 +174,7 @@ export async function execute(
 		outputFormat?: string;
 	};
 
-	const body: IDataObject = { prompt };
-	if (model) {
-		body.model = model;
-	}
+	const body: IDataObject = { prompt, model: usableImageModel(model) };
 	if (additionalOptions.n !== undefined) {
 		body.n = additionalOptions.n;
 	}

@@ -10,6 +10,24 @@ import { oneAiApiRequestRaw } from '../../transport';
 const OUTPUT_MIME_TYPE = 'audio/pcm';
 const OUTPUT_FILE_NAME = 'speech.pcm';
 
+/**
+ * oneAI's own speech models, keyed by language. Each speaks one language with its one fixed
+ * voice; any other voice name is refused with a 400.
+ */
+const OWN_SPEECH = {
+	de: { model: 'oneai-tts-de', voice: 'thorsten' },
+	en: { model: 'oneai-tts-en', voice: 'kathleen' },
+	es: { model: 'oneai-tts-es', voice: 'dave' },
+	fr: { model: 'oneai-tts-fr', voice: 'siwis' },
+	it: { model: 'oneai-tts-it', voice: 'paola' },
+} as const;
+
+/**
+ * The former default. OpenAI shuts it down on 2027-01-06, so a saved value counts as "no model
+ * chosen" and is replaced by oneAI's own model for the language.
+ */
+const RETIRED_MODEL = 'gpt-4o-mini-tts';
+
 export const description: INodeProperties[] = [
 	{
 		displayName: 'Text',
@@ -21,6 +39,27 @@ export const description: INodeProperties[] = [
 		required: true,
 		default: '',
 		description: 'The text to synthesize into speech',
+		displayOptions: {
+			show: {
+				resource: ['ai'],
+				operation: ['generateSpeech'],
+			},
+		},
+	},
+	{
+		displayName: 'Language',
+		name: 'language',
+		type: 'options',
+		options: [
+			{ name: 'English', value: 'en' },
+			{ name: 'French', value: 'fr' },
+			{ name: 'German', value: 'de' },
+			{ name: 'Italian', value: 'it' },
+			{ name: 'Spanish', value: 'es' },
+		],
+		default: 'de',
+		description:
+			'The language of the text. Picks the oneAI speech model and its voice, unless a custom Model is set.',
 		displayOptions: {
 			show: {
 				resource: ['ai'],
@@ -45,7 +84,8 @@ export const description: INodeProperties[] = [
 			{ name: 'Shimmer', value: 'shimmer' },
 		],
 		default: 'alloy',
-		description: 'The voice to speak with',
+		description:
+			'Only used with a custom Model. The oneAI models each have one fixed voice, chosen by Language.',
 		displayOptions: {
 			show: {
 				resource: ['ai'],
@@ -84,9 +124,9 @@ export const description: INodeProperties[] = [
 				displayName: 'Model',
 				name: 'model',
 				type: 'string',
-				default: 'gpt-4o-mini-tts',
+				default: '',
 				description:
-					'The text-to-speech model to use. Supported models depend on your oneAI instance.',
+					'A text-to-speech model to use instead of the one chosen by Language. Leave empty for oneAI\'s own models.',
 			},
 		],
 	},
@@ -97,14 +137,23 @@ export async function execute(
 	index: number,
 ): Promise<INodeExecutionData[]> {
 	const input = this.getNodeParameter('input', index) as string;
-	const voice = this.getNodeParameter('voice', index) as string;
+	const language = this.getNodeParameter('language', index, 'de') as keyof typeof OWN_SPEECH;
 	const binaryPropertyName = this.getNodeParameter('binaryPropertyName', index) as string;
 	const additionalOptions = this.getNodeParameter('additionalOptions', index, {}) as {
 		model?: string;
 	};
 
+	const customModel =
+		additionalOptions.model && additionalOptions.model !== RETIRED_MODEL
+			? additionalOptions.model
+			: undefined;
+	const own = customModel
+		? Object.values(OWN_SPEECH).find((speech) => speech.model === customModel)
+		: (OWN_SPEECH[language] ?? OWN_SPEECH.de);
+	const voice = own ? own.voice : (this.getNodeParameter('voice', index) as string);
+
 	const body: IDataObject = {
-		model: additionalOptions.model || 'gpt-4o-mini-tts',
+		model: customModel ?? own?.model,
 		voice,
 		input,
 		response_format: 'pcm',
