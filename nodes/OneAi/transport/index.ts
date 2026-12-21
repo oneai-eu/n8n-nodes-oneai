@@ -106,6 +106,43 @@ function reasonFromBody(body: unknown): string | undefined {
 }
 
 /**
+ * The reason oneAI gave for a refused request, wherever the HTTP client left it: the synthetic
+ * error of a raw download carries it as `reason`, a JSON request as the body of the response
+ * somewhere along the `cause` chain. oneAI answers `{ errorMessage, code }`.
+ */
+function serverReason(error: unknown): string | undefined {
+	const seen = new Set<unknown>();
+	let current = error;
+	while (typeof current === 'object' && current !== null && !seen.has(current)) {
+		seen.add(current);
+		const link = current as {
+			reason?: unknown;
+			response?: { data?: unknown; body?: unknown };
+			context?: { data?: unknown };
+			cause?: unknown;
+		};
+		if (typeof link.reason === 'string' && link.reason) return link.reason;
+		for (const body of [link.response?.data, link.response?.body, link.context?.data]) {
+			let parsed = body;
+			if (typeof parsed === 'string') {
+				try {
+					parsed = JSON.parse(parsed);
+				} catch {
+					continue;
+				}
+			}
+			if (typeof parsed === 'object' && parsed !== null) {
+				const { errorMessage, message } = parsed as { errorMessage?: unknown; message?: unknown };
+				const text = [errorMessage, message].find((v) => typeof v === 'string' && v);
+				if (typeof text === 'string') return text.slice(0, 500);
+			}
+		}
+		current = link.cause;
+	}
+	return undefined;
+}
+
+/**
  * Send one request to oneAI, retrying the failures `retry.ts` calls transient, and surface
  * anything else as a `NodeApiError` with the credential scrubbed.
  *
@@ -144,13 +181,18 @@ async function send(
 		} catch (error) {
 			const delay = retryDelayMs({ error, retry, idempotent: retryable });
 			if (delay === undefined || this.getExecutionCancelSignal?.()?.aborted === true) {
-				// n8n words a 403 itself; oneAI's own reason goes beside it, where a person looks.
-				const reason = (error as { reason?: unknown }).reason;
-				throw new NodeApiError(
+				// n8n words a 4xx itself ("Your request is invalid…"); oneAI's own reason is what a
+				// person can act on, and with On Error → Continue only the message is emitted.
+				const reason = serverReason(error);
+				const failure = new NodeApiError(
 					this.getNode(),
 					withoutCredential(error),
-					typeof reason === 'string' && reason ? { description: reason } : {},
+					reason ? { message: reason } : {},
 				);
+				// A client error n8n-core has already wrapped is passed through by the constructor
+				// with its own wording, so the options above are not enough.
+				if (reason) failure.message = reason;
+				throw failure;
 			}
 			this.logger.warn(
 				`oneAI request ${requestOptions.method ?? 'GET'} ${requestOptions.url} failed transiently; retry ${retry} in ${delay} ms`,

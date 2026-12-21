@@ -110,7 +110,21 @@ describe('file download', () => {
 	it('keeps the reason oneAI gave for an error status', async () => {
 		const body = new TextEncoder().encode('{"message":"Forbidden: no access to file"}').buffer;
 		const ctx = context({}, () => ({ statusCode: 403, headers: {}, body }));
-		await assert.rejects(download(ctx), (error) => /no access to file/.test(error.description));
+		await assert.rejects(download(ctx), (error) => /no access to file/.test(error.message));
+	});
+
+	it('puts the reason oneAI gave for a refused JSON request into the message', async () => {
+		const refused = Object.assign(new Error('Request failed with status code 409'), {
+			httpCode: '409',
+			response: { status: 409, data: { errorMessage: 'Too many runs are open', code: 'conflict' } },
+		});
+		const ctx = context({}, () => {
+			throw refused;
+		});
+		await assert.rejects(
+			oneAiApiRequest.call(ctx, { method: 'POST', endpoint: '/x' }),
+			(error) => error.message === 'Too many runs are open',
+		);
 	});
 
 	it('repeats a storage download that failed transiently', async () => {
