@@ -5,7 +5,7 @@ import type {
 	IHttpRequestOptions,
 	JsonObject,
 } from 'n8n-workflow';
-import { NodeApiError, sleep } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError, sleep } from 'n8n-workflow';
 import { isIdempotent, retryDelayMs } from './retry';
 
 export interface OneAiApiRequestOptions {
@@ -88,16 +88,37 @@ function withoutCredential(error: unknown): JsonObject {
 }
 
 /**
+ * The URL of an endpoint, refused when a path segment is `.` or `..`. `encodeURIComponent` leaves
+ * dots alone, so a value such as a table name of `..` would otherwise be folded away by URL
+ * resolution and the request would reach the parent endpoint: `DELETE …/tables/..` is
+ * `DELETE …/spaces/{id}`, which deletes the whole space.
+ */
+function requestUrl(this: IExecuteFunctions, baseUrl: string, endpoint: string): string {
+	const path = endpoint.split(/[?#]/, 1)[0];
+	const dotted = path
+		.split('/')
+		.some((segment) => ['.', '..'].includes(segment.replace(/%2e/gi, '.')));
+	if (dotted) {
+		throw new NodeOperationError(
+			this.getNode(),
+			`Not sent: the path ${path} has a segment of "." or "..", which would reach a different endpoint. Check the IDs and names that are part of it.`,
+		);
+	}
+	return `${baseUrl}${endpoint}`;
+}
+
+/**
  * The reason oneAI gave for an error status, from a body that was requested as raw bytes.
- * oneAI answers errors as JSON with a `message`; anything else is shown as short text.
+ * oneAI answers errors as JSON `{ status, errorMessage, code }`; anything else is shown as short
+ * text.
  */
 function reasonFromBody(body: unknown): string | undefined {
 	if (!(body instanceof ArrayBuffer) && !Buffer.isBuffer(body)) return undefined;
 	const text = Buffer.from(body as ArrayBuffer).toString('utf8').trim();
 	if (!text) return undefined;
 	try {
-		const parsed = JSON.parse(text) as { message?: unknown; error?: unknown };
-		const message = parsed.message ?? parsed.error;
+		const parsed = JSON.parse(text) as { errorMessage?: unknown; message?: unknown; error?: unknown };
+		const message = parsed.errorMessage ?? parsed.message ?? parsed.error;
 		if (typeof message === 'string') return message.slice(0, 300);
 	} catch {
 		// not JSON: fall through to the plain text
@@ -212,7 +233,7 @@ export async function oneAiApiRequest(
 
 	const requestOptions: IHttpRequestOptions = {
 		method: options.method,
-		url: `${baseUrl}${options.endpoint}`,
+		url: requestUrl.call(this, baseUrl, options.endpoint),
 		headers: {
 			Accept: 'application/json',
 			'Content-Type': 'application/json',
@@ -245,7 +266,7 @@ export async function oneAiApiRequestRaw(
 
 	const requestOptions: IHttpRequestOptions = {
 		method: options.method,
-		url: `${baseUrl}${options.endpoint}`,
+		url: requestUrl.call(this, baseUrl, options.endpoint),
 		headers: {
 			'Content-Type': 'application/json',
 		},
@@ -337,7 +358,7 @@ export async function oneAiApiRequestBinary(
 
 	const requestOptions: IHttpRequestOptions = {
 		method: options.method,
-		url: `${baseUrl}${options.endpoint}`,
+		url: requestUrl.call(this, baseUrl, options.endpoint),
 		headers: {
 			'Content-Type': options.contentType ?? 'application/octet-stream',
 		},

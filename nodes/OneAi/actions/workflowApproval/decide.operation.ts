@@ -1,4 +1,5 @@
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
+import { NodeOperationError } from 'n8n-workflow';
 import { oneAiApiRequest } from '../../transport';
 
 /**
@@ -60,6 +61,16 @@ export async function execute(
 	const runId = this.getNodeParameter('runId', index) as string;
 	const nodeId = this.getNodeParameter('nodeId', index) as string;
 	const decision = this.getNodeParameter('decision', index) as string;
+
+	// A rejection cannot be taken back, and the field may be filled by an expression: anything
+	// that is not exactly one of the two values is refused rather than read as "reject".
+	if (decision !== 'approve' && decision !== 'reject') {
+		throw new NodeOperationError(
+			this.getNode(),
+			`Decision must be "approve" or "reject", not ${JSON.stringify(decision)}. Nothing was sent.`,
+			{ itemIndex: index },
+		);
+	}
 
 	const response = await oneAiApiRequest.call(this, {
 		method: 'POST',

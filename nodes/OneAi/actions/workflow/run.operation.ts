@@ -1,10 +1,11 @@
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
-import { sleep } from 'n8n-workflow';
+import { NodeOperationError, sleep } from 'n8n-workflow';
 import { oneAiApiRequest } from '../../transport';
 import {
 	assertInputLength,
 	stripGraph,
 	waitForRun,
+	waitSettings,
 	WORKFLOW_INPUT_MAX_LENGTH,
 	WORKFLOW_INPUT_TRUST_WARNING,
 	workflowIdProperty,
@@ -87,6 +88,16 @@ export async function execute(
 
 	assertInputLength(input);
 
+	// Checked BEFORE the run starts: a refusal afterwards would leave a paid run behind.
+	let wait: { timeoutMs: number; intervalMs: number } | undefined;
+	if (options.waitForCompletion) {
+		try {
+			wait = waitSettings(options.timeout ?? 300, options.pollInterval ?? 5);
+		} catch (error) {
+			throw new NodeOperationError(this.getNode(), (error as Error).message, { itemIndex: index });
+		}
+	}
+
 	const wf = encodeURIComponent(workflowId);
 	const body: { input?: string } = {};
 	if (input !== '') body.input = input;
@@ -97,26 +108,42 @@ export async function execute(
 	});
 	const runId = started.runId as string;
 
-	if (!options.waitForCompletion) {
+	if (!wait) {
 		return [{ json: { runId, workflowId }, pairedItem: { item: index } }];
 	}
 
-	const { run, timedOut } = await waitForRun(
-		async () =>
-			(await oneAiApiRequest.call(this, {
-				method: 'GET',
-				endpoint: `/api/workflows/${wf}/runs/${encodeURIComponent(runId)}`,
-			})) as WorkflowRun,
-		{
-			timeoutMs: (options.timeout ?? 300) * 1000,
-			intervalMs: (options.pollInterval ?? 5) * 1000,
-			sleep,
-		},
-	);
+	let waited: { run: WorkflowRun; timedOut: boolean };
+	try {
+		waited = await waitForRun(
+			async () =>
+				(await oneAiApiRequest.call(this, {
+					method: 'GET',
+					endpoint: `/api/workflows/${wf}/runs/${encodeURIComponent(runId)}`,
+				})) as WorkflowRun,
+			{
+				...wait,
+				sleep,
+				isCancelled: () => this.getExecutionCancelSignal?.()?.aborted === true,
+			},
+		);
+	} catch (error) {
+		// The run exists and goes on costing money. Name it, so that nobody starts a second one.
+		throw new NodeOperationError(
+			this.getNode(),
+			`${(error as Error).message} The run ${runId} of workflow ${workflowId} was already started and may still be running. Do not start another: read it with Workflow > Get Run.`,
+			{ itemIndex: index },
+		);
+	}
 
 	return [
 		{
-			json: { ...stripGraph(run, options.includeCanvas === true), workflowId, timedOut },
+			json: {
+				// `runId` as without waiting, so the next node can read the same field either way.
+				runId,
+				...stripGraph(waited.run, options.includeCanvas === true),
+				workflowId,
+				timedOut: waited.timedOut,
+			},
 			pairedItem: { item: index },
 		},
 	];

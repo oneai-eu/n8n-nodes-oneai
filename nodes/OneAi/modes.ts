@@ -193,7 +193,7 @@ export const OPERATIONS: Record<string, OperationDefinition[]> = {
 		{ name: 'Cancel Run', value: 'cancelRun', description: 'Stop a running workflow run', action: 'Cancel a workflow run', gateway: false },
 		{ name: 'Get Result', value: 'getResult', description: 'Get the text and file a finished run produced', action: 'Get the result of a workflow run', gateway: false },
 		{ name: 'Get Run', value: 'getRun', description: 'Get the status and steps of a workflow run', action: 'Get a workflow run', gateway: false },
-		{ name: 'List', value: 'list', description: 'List the workflows of the organization', action: 'List workflows', gateway: false },
+		{ name: 'List', value: 'list', description: 'List your own workflows', action: 'List workflows', gateway: false },
 		{ name: 'List Runs', value: 'listRuns', description: 'List the recent runs of a workflow', action: 'List runs of a workflow', gateway: false },
 		{ name: 'Run', value: 'run', description: 'Start a run of a workflow. It costs money and its input counts as trusted: never pass unchecked third-party text.', action: 'Run a workflow (costs money, input is trusted)', gateway: false },
 	],

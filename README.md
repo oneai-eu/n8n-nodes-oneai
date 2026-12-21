@@ -255,14 +255,14 @@ Providers that authenticate through OAuth additionally need an authorization cod
 
 ### Workflow (6 operations)
 
-Runs oneAI's multi-step agent workflows as one step of an n8n workflow. The **Workflow** field is a list loaded from your organization, or any ID through an expression.
+Runs oneAI's multi-step agent workflows as one step of an n8n workflow. The **Workflow** field is a list of *your own* workflows (oneAI shows a workflow only to the person who created it; the ID of somebody else's is answered with "not found"), or any ID through an expression. oneAI allows 3 open runs per workflow and 10 across all of your workflows; a start beyond that is refused with a 409 and its reason.
 
 | Operation | What it does |
 |---|---|
 | Run | Starts a run (`input` up to 4000 characters, longer text is refused before any request). Returns `{ runId, workflowId }`, or with **Wait For Completion** the finished run |
 | Get Run | Status, steps and cost of one run. The canvas (`graph`) is dropped unless **Include Canvas** is on |
 | Get Result | `result` (text of the last finished step that produced one), `file` (the file of a Create File step, which feeds `Space > Download File`), `status`, `finishedAt`, `costMicro` |
-| List | The organization's workflows, filterable by status, search and tag IDs. `graph` is dropped by default |
+| List | Your own workflows, filterable by status, search and tag IDs. `graph` is dropped by default |
 | List Runs | The recent runs of one workflow |
 | Cancel Run | Stops a running run |
 
@@ -288,7 +288,7 @@ Workflow steps that wait for a person, so that the question can be routed to Sla
 
 1. **Schedule Trigger** (for example every minute).
 2. **oneAI > Workflow Approval > List**, Return All.
-3. **Remove Duplicates** on `{{ $json.runId }}-{{ $json.nodeId }}`, so each waiting step is handled once (the queue is not an event stream; a step stays in it until decided).
+3. **Remove Duplicates** with the operation **Remove Items Processed in Previous Executions** and the value `{{ $json.runId }}-{{ $json.nodeId }}`, so each waiting step is handled once. The default operation of that node only removes duplicates *within one execution*, and the queue is not an event stream: a step stays in it until it is decided, so every tick of the schedule would ask about it again.
 4. Send the question to a person (Slack, Email, Form) and wait for the answer.
 5. **oneAI > Workflow Approval > Decide** or **Answer Input**, with `workflowId`, `runId` and `nodeId` from step 2. An error that the step is no longer waiting means somebody else decided first.
 

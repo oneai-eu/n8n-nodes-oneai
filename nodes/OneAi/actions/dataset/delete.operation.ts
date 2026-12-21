@@ -13,6 +13,17 @@ export function assertConfirmed(tableName: string, confirmTableName: string): vo
 	if (typeof tableName !== 'string' || tableName === '') {
 		throw new Error('Table Name is required.');
 	}
+	// `..` survives URL encoding, so `…/tables/..` would be read as `DELETE …/spaces/{id}`, which
+	// deletes the whole space. A table name with a path character is never a table name.
+	const pathLike =
+		tableName === '.' ||
+		tableName === '..' ||
+		[...tableName].some((char) => char === '/' || char === '\\' || char.charCodeAt(0) < 0x20);
+	if (pathLike) {
+		throw new Error(
+			`${JSON.stringify(tableName)} is not a table name (it is a path, or contains a path character). Nothing was deleted.`,
+		);
+	}
 	if (typeof confirmTableName !== 'string' || confirmTableName === '') {
 		throw new Error(
 			`Deleting a dataset needs a confirmation: type the table name "${tableName}" into Table Name (Confirm).`,

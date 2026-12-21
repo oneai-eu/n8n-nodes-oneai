@@ -117,12 +117,20 @@ describe('collectPages', () => {
 	it('returns everything when no limit', async () => {
 		assert.equal((await h.collectPages(pages(120), undefined)).length, 120);
 	});
-	it('honours a limit above one page without asking for more than 50', async () => {
+	it('honours a limit above one page with the same page size throughout, and no row twice', async () => {
 		const sizes = [];
 		const fetch = pages(500);
 		const rows = await h.collectPages(async (p, s) => (sizes.push(s), fetch(p, s)), 70);
-		assert.equal(rows.length, 70);
-		assert.deepEqual(sizes, [50, 20]);
+		// The API's offset is page * pageSize: a smaller second page would start at row 20, not 50.
+		assert.deepEqual(sizes, [50, 50]);
+		assert.deepEqual(rows, Array.from({ length: 70 }, (_, i) => i));
+	});
+	it('asks for a page as small as the limit when that is under 50', async () => {
+		const sizes = [];
+		const fetch = pages(500);
+		const rows = await h.collectPages(async (p, s) => (sizes.push(s), fetch(p, s)), 7);
+		assert.deepEqual(sizes, [7]);
+		assert.deepEqual(rows, [0, 1, 2, 3, 4, 5, 6]);
 	});
 	it('stops when the API has no next page', async () => {
 		assert.equal((await h.collectPages(pages(3), 100)).length, 3);

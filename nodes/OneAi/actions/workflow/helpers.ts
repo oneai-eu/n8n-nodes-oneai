@@ -89,23 +89,52 @@ export interface WaitOptions {
 	intervalMs: number;
 	sleep: (ms: number) => Promise<void>;
 	now?: () => number;
+	/** True once the execution was stopped; polling ends then instead of running on unseen. */
+	isCancelled?: () => boolean;
+}
+
+/**
+ * The Timeout and Poll Interval of a waiting Run, in milliseconds. Both may come from an
+ * expression, so a text such as "abc", a 0 or a negative number is refused here, and this is
+ * called BEFORE the run is started: a refusal after the start would leave a paid run behind.
+ */
+export function waitSettings(timeoutSeconds: unknown, intervalSeconds: unknown): {
+	timeoutMs: number;
+	intervalMs: number;
+} {
+	const timeout = Number(timeoutSeconds);
+	const interval = Number(intervalSeconds);
+	if (!Number.isFinite(timeout) || timeout <= 0) {
+		throw new Error('Timeout must be a number of seconds greater than 0.');
+	}
+	if (!Number.isFinite(interval) || interval <= 0) {
+		throw new Error('Poll Interval must be a number of seconds greater than 0.');
+	}
+	return { timeoutMs: timeout * 1000, intervalMs: interval * 1000 };
 }
 
 /**
  * Polls `fetchRun` until `shouldStopWaiting`, or until the timeout passes. Returns the last run
  * seen and whether it timed out; a timeout is not an error - the run keeps going on oneAI's side
- * and the caller reports the status it has.
+ * and the caller reports the status it has. The last sleep is cut to the time that is left, and
+ * the run is read once more after it, so a Poll Interval longer than the Timeout still waits the
+ * Timeout rather than giving up at once.
  */
 export async function waitForRun(
 	fetchRun: () => Promise<WorkflowRun>,
 	options: WaitOptions,
 ): Promise<{ run: WorkflowRun; timedOut: boolean }> {
+	const { timeoutMs, intervalMs } = options;
+	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || !Number.isFinite(intervalMs) || intervalMs <= 0) {
+		throw new Error('Timeout and Poll Interval must be finite and greater than 0.');
+	}
 	const now = options.now ?? Date.now;
-	const deadline = now() + options.timeoutMs;
+	const deadline = now() + timeoutMs;
 	let run = await fetchRun();
 	while (!shouldStopWaiting(run.status)) {
-		if (now() + options.intervalMs > deadline) return { run, timedOut: true };
-		await options.sleep(options.intervalMs);
+		const remaining = deadline - now();
+		if (remaining <= 0 || options.isCancelled?.() === true) return { run, timedOut: true };
+		await options.sleep(Math.min(intervalMs, remaining));
 		run = await fetchRun();
 	}
 	return { run, timedOut: false };
@@ -113,7 +142,11 @@ export async function waitForRun(
 
 /**
  * Reads pages (0-based `page`, `pageSize` up to 50) until `limit` rows are held, or the API says
- * there is no next page. `limit` undefined means everything. Never asks for more than needed.
+ * there is no next page. `limit` undefined means everything.
+ *
+ * 🔴 `pageSize` is the SAME for every page: the API's offset is `page * pageSize`, so a smaller
+ * last page (to ask for exactly the rows left) reads from the wrong place, repeating some rows
+ * and skipping others. The result is cut to `limit` afterwards.
  */
 export async function collectPages<T>(
 	fetchPage: (page: number, pageSize: number) => Promise<{ rows: T[]; hasNextPage: boolean }>,
@@ -121,9 +154,9 @@ export async function collectPages<T>(
 ): Promise<T[]> {
 	const out: T[] = [];
 	let page = 0;
+	const pageSize =
+		limit === undefined ? WORKFLOW_MAX_PAGE_SIZE : Math.min(WORKFLOW_MAX_PAGE_SIZE, limit);
 	while (limit === undefined || out.length < limit) {
-		const pageSize =
-			limit === undefined ? WORKFLOW_MAX_PAGE_SIZE : Math.min(WORKFLOW_MAX_PAGE_SIZE, limit - out.length);
 		const { rows, hasNextPage } = await fetchPage(page, pageSize);
 		out.push(...rows);
 		if (rows.length === 0 || !hasNextPage) break;
