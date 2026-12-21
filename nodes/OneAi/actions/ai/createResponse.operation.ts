@@ -138,12 +138,15 @@ export const description: INodeProperties[] = [
 				name: 'reasoningEffort',
 				type: 'options',
 				options: [
-					{ name: 'Low', value: 'low' },
-					{ name: 'Medium', value: 'medium' },
+					{ name: 'Extra High', value: 'xhigh' },
 					{ name: 'High', value: 'high' },
+					{ name: 'Low', value: 'low' },
+					{ name: 'Max', value: 'max' },
+					{ name: 'Medium', value: 'medium' },
 				],
 				default: 'medium',
-				description: 'How much reasoning effort the model should use',
+				description:
+					'How much reasoning effort the model should use. oneAI ignores it for models that do not reason.',
 			},
 		],
 	},

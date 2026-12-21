@@ -1,6 +1,6 @@
 import type { IDataObject, IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
 import { oneAiApiRequest, oneAiApiRequestAllItems } from '../../transport';
-import { PROVIDER_OPTIONS, resolveProvider } from './providers';
+import { chooseProviderFilter } from './providers';
 
 export const description: INodeProperties[] = [
 	{
@@ -54,12 +54,22 @@ export const description: INodeProperties[] = [
 				description: 'Search by space name (case-insensitive)',
 			},
 			{
-				displayName: 'Provider',
+				displayName: 'Provider Name or ID',
 				name: 'provider',
 				type: 'options',
 				default: '',
-				description: 'Filter by storage provider',
-				options: [{ name: 'All', value: '' }, ...PROVIDER_OPTIONS],
+				description:
+					'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+				typeOptions: { loadOptionsMethod: 'getSpaceProviders' },
+			},
+			{
+				displayName: 'Provider (Typed)',
+				name: 'providerTyped',
+				type: 'string',
+				default: '',
+				placeholder: 'seaweed',
+				description:
+					'A provider name to filter by, typed, for one the Provider list does not offer. Takes precedence over Provider.',
 			},
 		],
 	},
@@ -73,6 +83,7 @@ export async function execute(
 	const filters = this.getNodeParameter('filters', index) as {
 		search?: string;
 		provider?: string;
+		providerTyped?: string;
 	};
 
 	const qs: {
@@ -85,8 +96,9 @@ export async function execute(
 	if (filters.search) {
 		qs.search = filters.search;
 	}
-	if (filters.provider) {
-		qs.provider = resolveProvider(filters.provider);
+	const provider = chooseProviderFilter(filters.provider, filters.providerTyped);
+	if (provider) {
+		qs.provider = provider;
 	}
 
 	if (returnAll) {

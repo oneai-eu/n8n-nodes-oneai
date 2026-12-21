@@ -51,6 +51,41 @@ const LEGACY_PROVIDERS: Record<string, string> = {
 	sharepoint: 'oneDrive',
 };
 
+/** `pattern` of a provider in `GET /api/spaces/providers`. */
+export const PROVIDER_PATTERN = /^[A-Za-z][A-Za-z0-9]{0,63}$/;
+
+/**
+ * The `space:list` provider filter's picker, from `GET /api/spaces/providers` (the providers the
+ * caller actually holds spaces for). Known providers keep their display name from
+ * `PROVIDER_OPTIONS`; a provider this node does not know yet is offered under its raw value, so a
+ * provider oneAI adds later is selectable without a node release. "All" stays first.
+ */
+export function providerFilterOptions(providers: string[]): INodePropertyOptions[] {
+	const known = new Map(PROVIDER_OPTIONS.map((o) => [o.value as string, o.name]));
+	const options = providers
+		.filter((p) => PROVIDER_PATTERN.test(p))
+		.map((p) => ({ name: known.get(p) ?? p, value: p }))
+		.sort((a, b) => a.name.localeCompare(b.name));
+	return [{ name: 'All', value: '' }, ...options];
+}
+
+/**
+ * The provider a `space:list` call filters on. A value typed into "Provider (Typed)" wins over the
+ * picker, and must look like a provider name; the picker value passes through `resolveProvider`.
+ */
+export function chooseProviderFilter(picked?: string, typed?: string): string | undefined {
+	const t = typed?.trim();
+	if (t) {
+		if (!PROVIDER_PATTERN.test(t)) {
+			throw new Error(
+				`Provider (Typed) "${t}" is not a provider name: it starts with a letter and holds only letters and digits (at most 64).`,
+			);
+		}
+		return t;
+	}
+	return picked ? resolveProvider(picked) : undefined;
+}
+
 /** Translate a stored provider value into one the API accepts. */
 export function resolveProvider(provider: string): string {
 	return LEGACY_PROVIDERS[provider] ?? provider;

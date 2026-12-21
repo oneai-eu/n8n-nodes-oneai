@@ -32,6 +32,10 @@ import * as project from '../actions/project';
 import * as reference from '../actions/reference';
 import { router } from '../actions/router';
 import * as space from '../actions/space';
+import { PROVIDER_OPTIONS, providerFilterOptions } from '../actions/space/providers';
+import * as app from '../actions/app';
+import * as workflow from '../actions/workflow';
+import * as workflowApproval from '../actions/workflowApproval';
 import { operationProperties, resourceProperty } from '../modes';
 
 export class OneAiV1 implements INodeType {
@@ -58,6 +62,7 @@ export class OneAiV1 implements INodeType {
 			properties: [
 				resourceProperty,
 				...operationProperties,
+				...app.description,
 				...artifact.description,
 				...checkAuth.description,
 				...auditLog.description,
@@ -69,6 +74,8 @@ export class OneAiV1 implements INodeType {
 				...project.description,
 				...reference.description,
 				...space.description,
+				...workflow.description,
+				...workflowApproval.description,
 			],
 			usableAsTool: true,
 		};
@@ -99,6 +106,54 @@ export class OneAiV1 implements INodeType {
 						value: m.id,
 						description: m.description,
 					}));
+				} catch {
+					return [{ name: 'Unauthenticated', value: '' }];
+				}
+			},
+			async getSpaceProviders(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				try {
+					const credentials = await this.getCredentials('oneAiApi');
+					const baseUrl = (credentials.url as string).replace(/\/$/, '');
+					const response = (await this.helpers.httpRequestWithAuthentication.call(
+						this,
+						'oneAiApi',
+						{
+							method: 'GET',
+							url: `${baseUrl}/api/spaces/providers`,
+							headers: { Accept: 'application/json' },
+						},
+					)) as { providers?: string[] };
+					return providerFilterOptions(response.providers ?? []);
+				} catch {
+					// Not signed in or the endpoint is missing: fall back to the static list.
+					return [{ name: 'All', value: '' }, ...PROVIDER_OPTIONS];
+				}
+			},
+			async getWorkflows(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
+				try {
+					const credentials = await this.getCredentials('oneAiApi');
+					const baseUrl = (credentials.url as string).replace(/\/$/, '');
+					const options: INodePropertyOptions[] = [];
+					// `GET /api/workflows` cannot omit `graph`, so each page is read and only id and
+					// name are kept. Bounded at 20 pages so a huge organization cannot hang the editor.
+					for (let page = 0; page < 20; page++) {
+						const response = (await this.helpers.httpRequestWithAuthentication.call(
+							this,
+							'oneAiApi',
+							{
+								method: 'GET',
+								url: `${baseUrl}/api/workflows`,
+								qs: { page, pageSize: 50 },
+								headers: { Accept: 'application/json' },
+							},
+						)) as { workflows?: Array<{ id: string; name: string }>; hasNextPage?: boolean };
+						const workflows = response.workflows ?? [];
+						for (const w of workflows) {
+							options.push({ name: w.name, value: w.id });
+						}
+						if (response.hasNextPage !== true || workflows.length === 0) break;
+					}
+					return options.sort((a, b) => a.name.localeCompare(b.name));
 				} catch {
 					return [{ name: 'Unauthenticated', value: '' }];
 				}

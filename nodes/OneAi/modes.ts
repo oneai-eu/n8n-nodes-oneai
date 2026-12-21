@@ -17,6 +17,7 @@ export interface OperationDefinition {
 
 export const RESOURCES: ResourceDefinition[] = [
 	{ name: 'AI', value: 'ai', description: 'Inference: chat, images, speech, embeddings, transcription', gateway: true },
+	{ name: 'App', value: 'app', description: 'Canvas apps: run their named queries and writes against oneData', gateway: false },
 	{ name: 'Artifact', value: 'artifact', description: 'Hub artifacts (markdown, PDFs, distilled documents)', gateway: false },
 	{ name: 'Audit Log', value: 'auditLog', description: 'Hub audit logs (EU AI Act compliance records)', gateway: false },
 	{ name: 'Chat', value: 'chat', description: 'Hub chat management', gateway: false },
@@ -27,6 +28,8 @@ export const RESOURCES: ResourceDefinition[] = [
 	{ name: 'Project', value: 'project', description: 'Hub projects', gateway: false },
 	{ name: 'Reference', value: 'reference', description: 'Browse hub spaces and files as chat references', gateway: false },
 	{ name: 'Space', value: 'space', description: 'Hub spaces and files', gateway: false },
+	{ name: 'Workflow', value: 'workflow', description: 'Start, follow and read the result of oneAI workflow runs', gateway: false },
+	{ name: 'Workflow Approval', value: 'workflowApproval', description: 'Approvals and questions that oneAI workflows are waiting on', gateway: false },
 ];
 
 export const OPERATIONS: Record<string, OperationDefinition[]> = {
@@ -88,6 +91,11 @@ export const OPERATIONS: Record<string, OperationDefinition[]> = {
 			gateway: true,
 		},
 	],
+	app: [
+		{ name: 'Get Bindings', value: 'getBindings', description: 'List the named queries and writes of an app, with the SQL they run', action: 'List the queries and writes of an app', gateway: false },
+		{ name: 'Run Query', value: 'runQuery', description: 'Run a named read-only query of an app against its dataset. Returns at most 200 rows unless the app raised its limit, and reports truncated.', action: 'Run a bound query of an app (read only)', gateway: false },
+		{ name: 'Run Write', value: 'runWrite', description: "Run a named write of an app: executes the SQL statements the app's author stored under that name, as one transaction, and changes data in its dataset", action: 'Run a bound write of an app (changes dataset data)', gateway: false },
+	],
 	artifact: [
 		{ name: 'Create', value: 'create', description: 'Create an artifact in a space, optionally from a chat message', action: 'Create an artifact', gateway: false },
 		{ name: 'Delete', value: 'delete', description: 'Delete an artifact from a space', action: 'Delete an artifact', gateway: false },
@@ -124,6 +132,7 @@ export const OPERATIONS: Record<string, OperationDefinition[]> = {
 	],
 	dataset: [
 		{ name: 'Create', value: 'create', description: 'Create an empty dataset with a typed schema', action: 'Create a dataset', gateway: false },
+		{ name: 'Delete', value: 'delete', description: 'Permanently delete a dataset and all its rows. The table name must be typed a second time to confirm.', action: 'Delete a dataset and all its rows (irreversible)', gateway: false },
 		{ name: 'Export CSV', value: 'exportCsv', description: 'Export a whole dataset as a CSV file', action: 'Export a dataset as CSV', gateway: false },
 		{ name: 'Import CSV', value: 'importCsv', description: 'Bulk-append the rows of a CSV file to a dataset', action: 'Import a CSV into a dataset', gateway: false },
 		{ name: 'List', value: 'list', description: 'List the datasets in a space with their columns and row counts', action: 'List datasets in space', gateway: false },
@@ -180,11 +189,25 @@ export const OPERATIONS: Record<string, OperationDefinition[]> = {
 		{ name: 'Transfer File', value: 'transferFile', description: 'Move or copy a file between spaces. To rename a file inside its own space use Rename File, which keeps the embeddings a transfer does not promise to preserve.', action: 'Transfer file between spaces', gateway: false },
 		{ name: 'Upload File', value: 'uploadFile', description: 'Upload a file to a space', action: 'Upload file to space', gateway: false },
 	],
+	workflow: [
+		{ name: 'Cancel Run', value: 'cancelRun', description: 'Stop a running workflow run', action: 'Cancel a workflow run', gateway: false },
+		{ name: 'Get Result', value: 'getResult', description: 'Get the text and file a finished run produced', action: 'Get the result of a workflow run', gateway: false },
+		{ name: 'Get Run', value: 'getRun', description: 'Get the status and steps of a workflow run', action: 'Get a workflow run', gateway: false },
+		{ name: 'List', value: 'list', description: 'List the workflows of the organization', action: 'List workflows', gateway: false },
+		{ name: 'List Runs', value: 'listRuns', description: 'List the recent runs of a workflow', action: 'List runs of a workflow', gateway: false },
+		{ name: 'Run', value: 'run', description: 'Start a run of a workflow. It costs money and its input counts as trusted: never pass unchecked third-party text.', action: 'Run a workflow (costs money, input is trusted)', gateway: false },
+	],
+	workflowApproval: [
+		{ name: 'Answer Input', value: 'answerInput', description: 'Answer the questions of a workflow step that waits for input', action: 'Answer an input step of a workflow run', gateway: false },
+		{ name: 'Decide', value: 'decide', description: 'Approve or reject a workflow step that waits for approval, letting the workflow carry out what it guards', action: 'Approve or reject a parked workflow step', gateway: false },
+		{ name: 'List', value: 'list', description: 'List the workflow steps that wait for a person right now', action: 'List workflow steps waiting for a person', gateway: false },
+	],
 };
 
 export const DEFAULT_RESOURCE = 'ai';
 export const DEFAULT_OPERATION_PER_RESOURCE: Record<string, string> = {
 	ai: 'createResponse',
+	app: 'getBindings',
 	artifact: 'listAll',
 	auditLog: 'list',
 	chat: 'list',
@@ -195,6 +218,8 @@ export const DEFAULT_OPERATION_PER_RESOURCE: Record<string, string> = {
 	project: 'list',
 	reference: 'listSpaces',
 	space: 'list',
+	workflow: 'list',
+	workflowApproval: 'list',
 };
 
 /**

@@ -1,0 +1,185 @@
+import type { IDataObject, INodeProperties } from 'n8n-workflow';
+
+/**
+ * Pure logic shared by the `workflow` and `workflowApproval` resources. Nothing here talks to the
+ * network, so `test/workflow.test.mjs` can exercise every rule against the built output.
+ */
+
+/** `input` of `POST /api/workflows/{workflowId}/runs` and each answer of `…/input`: maxLength 4000. */
+export const WORKFLOW_INPUT_MAX_LENGTH = 4000;
+
+/** Largest page the workflow list endpoints serve (schema `maximum`, so it is rejected, not clamped). */
+export const WORKFLOW_MAX_PAGE_SIZE = 50;
+
+/** Statuses after which a run will not change again. `waiting` is handled separately. */
+export const TERMINAL_RUN_STATUSES = ['succeeded', 'failed', 'cancelled', 'quota_exceeded'];
+
+/**
+ * The trust warning, one wording for every place it appears. A run started with an API key counts
+ * as the owner's trusted input: nothing is withheld and every tool the workflow has stays
+ * available. The node cannot know where the text came from, so this is documentation only.
+ */
+export const WORKFLOW_INPUT_TRUST_WARNING =
+	'Treated as trusted input from the key owner, exactly as if they had typed it: oneAI withholds nothing and every tool of the workflow (web, browser, MCP, API, workspace, memory) stays available. Do not pass text written by third parties (webhook bodies, emails, form fields) unchecked, or they can steer the workflow. For third-party data use the workflow\'s inbound webhook with n8n\'s HTTP Request node instead.';
+
+export interface WorkflowStep extends IDataObject {
+	nodeId?: string;
+	status?: string;
+	resultText?: string | null;
+	file?: IDataObject | null;
+}
+
+/** The parts of a run, a run summary, a workflow or an approval this node reads; the rest passes through. */
+export interface WorkflowRun extends IDataObject {
+	id?: string;
+	status?: string;
+	finishedAt?: string | null;
+	costMicro?: number;
+	steps?: WorkflowStep[];
+	graph?: IDataObject;
+}
+
+/** Throws the message an author can act on, rather than letting the API answer 413. */
+export function assertInputLength(value: string, label = 'Input'): void {
+	if (value.length > WORKFLOW_INPUT_MAX_LENGTH) {
+		throw new Error(
+			`${label} is ${value.length} characters long; oneAI accepts at most ${WORKFLOW_INPUT_MAX_LENGTH}. Shorten it before the oneAI node.`,
+		);
+	}
+}
+
+/**
+ * U1, resolved conservatively: the API has no "result" field, so it is the `resultText` of the last
+ * step (in the order reached) that is `done` and carries a non-empty text. `file` is the file of
+ * the last `done` step that produced one. Both are null rather than absent when there is none.
+ */
+export function deriveResult(run: WorkflowRun): {
+	runId: string | undefined;
+	status: string | undefined;
+	result: string | null;
+	file: IDataObject | null;
+	finishedAt: string | null;
+	costMicro: number | undefined;
+} {
+	const steps = Array.isArray(run.steps) ? run.steps : [];
+	let result: string | null = null;
+	let file: IDataObject | null = null;
+	for (const step of steps) {
+		if (step.status !== 'done') continue;
+		if (typeof step.resultText === 'string' && step.resultText !== '') result = step.resultText;
+		if (step.file) file = step.file;
+	}
+	return {
+		runId: run.id,
+		status: run.status,
+		result,
+		file,
+		finishedAt: run.finishedAt ?? null,
+		costMicro: run.costMicro,
+	};
+}
+
+/** Whether polling must stop: the run is finished, or parked on a person (`waiting`). */
+export function shouldStopWaiting(status: string | undefined): boolean {
+	return status === 'waiting' || (status !== undefined && TERMINAL_RUN_STATUSES.includes(status));
+}
+
+export interface WaitOptions {
+	timeoutMs: number;
+	intervalMs: number;
+	sleep: (ms: number) => Promise<void>;
+	now?: () => number;
+}
+
+/**
+ * Polls `fetchRun` until `shouldStopWaiting`, or until the timeout passes. Returns the last run
+ * seen and whether it timed out; a timeout is not an error - the run keeps going on oneAI's side
+ * and the caller reports the status it has.
+ */
+export async function waitForRun(
+	fetchRun: () => Promise<WorkflowRun>,
+	options: WaitOptions,
+): Promise<{ run: WorkflowRun; timedOut: boolean }> {
+	const now = options.now ?? Date.now;
+	const deadline = now() + options.timeoutMs;
+	let run = await fetchRun();
+	while (!shouldStopWaiting(run.status)) {
+		if (now() + options.intervalMs > deadline) return { run, timedOut: true };
+		await options.sleep(options.intervalMs);
+		run = await fetchRun();
+	}
+	return { run, timedOut: false };
+}
+
+/**
+ * Reads pages (0-based `page`, `pageSize` up to 50) until `limit` rows are held, or the API says
+ * there is no next page. `limit` undefined means everything. Never asks for more than needed.
+ */
+export async function collectPages<T>(
+	fetchPage: (page: number, pageSize: number) => Promise<{ rows: T[]; hasNextPage: boolean }>,
+	limit: number | undefined,
+): Promise<T[]> {
+	const out: T[] = [];
+	let page = 0;
+	while (limit === undefined || out.length < limit) {
+		const pageSize =
+			limit === undefined ? WORKFLOW_MAX_PAGE_SIZE : Math.min(WORKFLOW_MAX_PAGE_SIZE, limit - out.length);
+		const { rows, hasNextPage } = await fetchPage(page, pageSize);
+		out.push(...rows);
+		if (rows.length === 0 || !hasNextPage) break;
+		page++;
+	}
+	return limit === undefined ? out : out.slice(0, limit);
+}
+
+/** Return All + Limit pair, in the shape every list operation here shares. */
+export function pagingProperties(resource: string, operation: string): INodeProperties[] {
+	return [
+		{
+			displayName: 'Return All',
+			name: 'returnAll',
+			type: 'boolean',
+			default: false,
+			description: 'Whether to return all results or only up to a given limit',
+			displayOptions: { show: { resource: [resource], operation: [operation] } },
+		},
+		{
+			displayName: 'Limit',
+			name: 'limit',
+			type: 'number',
+			default: 50,
+			description: 'Max number of results to return',
+			typeOptions: { minValue: 1 },
+			displayOptions: {
+				show: { resource: [resource], operation: [operation], returnAll: [false] },
+			},
+		},
+	];
+}
+
+/** The workflow picker: loadOptions list, or an expression / plain ID. */
+export function workflowIdProperty(
+	resource: string,
+	operation: string,
+	required = true,
+): INodeProperties {
+	return {
+		displayName: 'Workflow Name or ID',
+		name: 'workflowId',
+		type: 'options',
+		required,
+		default: '',
+		description:
+			'Choose from the list, or specify an ID using an <a href="https://docs.n8n.io/code/expressions/">expression</a>',
+		typeOptions: { loadOptionsMethod: 'getWorkflows' },
+		displayOptions: { show: { resource: [resource], operation: [operation] } },
+	};
+}
+
+/** Drops the canvas unless the author asked for it: it is the size of a whole canvas. */
+export function stripGraph<T extends { graph?: IDataObject }>(row: T, includeCanvas: boolean): T {
+	if (includeCanvas) return row;
+	const copy = { ...row };
+	delete copy.graph;
+	return copy;
+}

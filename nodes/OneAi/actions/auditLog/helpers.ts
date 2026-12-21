@@ -17,6 +17,8 @@ import type { INodePropertyOptions } from 'n8n-workflow';
  * more entries.
  */
 export const AUDIT_LOG_ORIGIN_OPTIONS: INodePropertyOptions[] = [
+	{ name: 'OneAI: Agent', value: 'oneai:agent' },
+	{ name: 'OneAI: API', value: 'oneai:api' },
 	{ name: 'OneAI: Chat', value: 'oneai:chat' },
 	{ name: 'OneAI: Global Settings', value: 'oneai:globalsettings' },
 	{ name: 'OneAI: Member', value: 'oneai:member' },
