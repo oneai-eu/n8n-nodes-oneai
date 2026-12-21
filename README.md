@@ -28,7 +28,7 @@ Turning **Gateway Only** on hides the hub-only resources. A workflow built again
 
 ## Supported Resources & Operations
 
-**75 operations across 11 resources.** The tables below are derived from `nodes/OneAi/modes.ts`, the same file the node's **Resource** and **Operation** dropdowns are built from, and they follow the order the dropdown shows. Names and descriptions are the ones the dropdown shows, verbatim. Operations that exist as source files but are not dispatched are not listed here, because they ship to nobody.
+**88 operations across 14 resources**. The tables below are derived from `nodes/OneAi/modes.ts`, the same file the node's **Resource** and **Operation** dropdowns are built from, and they follow the order the dropdown shows. Names and descriptions are the ones the dropdown shows, verbatim. Operations that exist as source files but are not dispatched are not listed here, because they ship to nobody.
 
 ### AI (8 operations)
 
@@ -52,6 +52,20 @@ Inference through the oneAI Gateway: chat, images, speech, embeddings, transcrip
 **Create Response options:** Reasoning Effort (Low, Medium, High, Extra High, Max; oneAI ignores it for models that do not reason), a time zone for timestamp formatting, and **Chat Association** — route the message through an existing oneAI chat so it carries that chat's context and history. With association off, oneAI creates a chat in your personal project for the call.
 
 **Create Embedding** takes either a single text or a JSON array of texts, and offers an encoding format.
+
+### App (3 operations)
+
+Canvas apps are oneAI artifacts with named, owner-written SQL attached to them: **reads** (a `SELECT`) and **writes** (one or more statements run as a single transaction), both against the app's oneData dataset space. This is the only way to run a join, an aggregate or an upsert against oneData from n8n. The node never sends SQL: it sends the *name* and a JSON object of *parameters*, and oneAI runs what the app stored. Both fields take the app's space ID and the app's ID (**Artifact > List by Space** returns it).
+
+| Operation    | What it does                                                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Get Bindings | The dataset space, every read (name, SQL, `maxRows`) and every write (name, statements, `public`). The app's HTML is not returned                  |
+| Run Query    | Runs one named read. Returns one item `{ rows, rowCount, truncated }`                                                                             |
+| Run Write    | Runs one named write. Returns `{ ok, changes, results, version }`                                                                                 |
+
+🔴 **Run Write executes the SQL the app's author stored under that name and changes data.** Nothing in this node can tell you what a name does: run **Get Bindings** first and read the statements. It runs as the key's user, so it can do no more than that user may. It is also reachable by an AI Agent that uses this node as a tool, in one hop, and no confirmation in this node stops a model that was fed hostile text.
+
+`truncated` is never hidden: a read returns at most 200 rows unless the app raised its `maxRows` (up to 10000), and says so in `truncated`. Values are not coerced: booleans come back as `0`/`1` and JSON as text. Parameter names starting with `oneai_` are filled in by oneAI; the node refuses to send them.
 
 ### Artifact (7 operations)
 
@@ -131,20 +145,6 @@ Content policies for the EU AI Act: the default patterns oneAI ships, plus your 
 | Edit        | Edit a custom compliance pattern            |
 | List        | List default and custom compliance patterns |
 | Set Enabled | Enable or disable a compliance pattern      |
-
-### App (3 operations)
-
-Canvas apps are oneAI artifacts with named, owner-written SQL attached to them: **reads** (a `SELECT`) and **writes** (one or more statements run as a single transaction), both against the app's oneData dataset space. This is the only way to run a join, an aggregate or an upsert against oneData from n8n. The node never sends SQL: it sends the *name* and a JSON object of *parameters*, and oneAI runs what the app stored. Both fields take the app's space ID and the app's ID (**Artifact > List by Space** returns it).
-
-| Operation    | What it does                                                                                                                                      |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Get Bindings | The dataset space, every read (name, SQL, `maxRows`) and every write (name, statements, `public`). The app's HTML is not returned                  |
-| Run Query    | Runs one named read. Returns one item `{ rows, rowCount, truncated }`                                                                             |
-| Run Write    | Runs one named write. Returns `{ ok, changes, results, version }`                                                                                 |
-
-🔴 **Run Write executes the SQL the app's author stored under that name and changes data.** Nothing in this node can tell you what a name does: run **Get Bindings** first and read the statements. It runs as the key's user, so it can do no more than that user may. It is also reachable by an AI Agent that uses this node as a tool, in one hop.
-
-`truncated` is never hidden: a read returns at most 200 rows unless the app raised its `maxRows` (up to 10000), and says so in `truncated`. Values are not coerced: booleans come back as `0`/`1` and JSON as text. Parameter names starting with `oneai_` are filled in by oneAI; the node refuses to send them.
 
 ### Dataset (7 operations)
 
@@ -268,7 +268,7 @@ Runs oneAI's multi-step agent workflows as one step of an n8n workflow. The **Wo
 
 **Wait For Completion** polls until the run is finished **or is waiting for a person** (an approval or input step would otherwise hang until the timeout), with a **Timeout** (default 300 s) and a **Poll Interval** (default 5 s). A timeout is not an error: the run goes on in oneAI and the output carries its current status and `timedOut: true`.
 
-Things to plan for: every run costs money (`costMicro`); a workflow allows **three runs at once** and a fourth is answered with an error, so use Batching or a Wait node when looping over many items; oneAI keeps only the **20 newest finished runs** per workflow, so read the result while waiting rather than storing the run ID for later. `Get Result` is derived by this node, not stated by the API: for a workflow whose last step only reports what it did (for example "email sent"), read `steps` with `Get Run` instead.
+Things to plan for: every run costs money (`costMicro`); a workflow allows **three runs at once** and a fourth is answered with an error, so use Batching or a Wait node when looping over many items; oneAI keeps only the **20 newest finished runs** per workflow, so read the result while waiting rather than storing the run ID for later. `Get Result` is derived by this node, not stated by the API: it is the answer of the last finished **agent** step. The text of an If, approval, input or finish step is not an answer and is ignored. For a workflow whose last agent step only reports what it did (for example "email sent"), read `steps` with `Get Run` instead. On timeout the output has `timedOut: true`; if the execution was stopped while waiting it has `cancelled: true` instead.
 
 🔴 **Trust warning — the `input` is trusted input.** A run started with an API key is treated as input from the key's owner, exactly as if they had typed it. oneAI withholds nothing and every tool the workflow has (web, browser, MCP, API, workspace, memory) stays available. If you pipe a webhook body, an email or a form field into **Input**, a stranger can steer that workflow. This node cannot detect where the text came from. For third-party data, use the workflow's inbound webhook through n8n's HTTP Request node. **Run** and **Cancel Run** are also reachable by an AI Agent that uses this node as a tool.
 

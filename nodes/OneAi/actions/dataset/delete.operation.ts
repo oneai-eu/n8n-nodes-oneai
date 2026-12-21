@@ -62,7 +62,7 @@ export const description: INodeProperties[] = [
 		required: true,
 		default: '',
 		description:
-			'Type the table name again. The operation fails, and deletes nothing, unless it equals Table Name exactly.',
+			'Type the table name again. The operation fails, and deletes nothing, unless it equals Table Name exactly. This guards against a mistyped or mis-resolved name, not against an AI agent: a model that fills both fields from text it was fed fills them alike.',
 		displayOptions: { show: { resource: ['dataset'], operation: ['delete'] } },
 	},
 ];

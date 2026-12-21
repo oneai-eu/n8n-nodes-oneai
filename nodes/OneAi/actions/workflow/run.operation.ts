@@ -112,7 +112,7 @@ export async function execute(
 		return [{ json: { runId, workflowId }, pairedItem: { item: index } }];
 	}
 
-	let waited: { run: WorkflowRun; timedOut: boolean };
+	let waited: { run: WorkflowRun; timedOut: boolean; cancelled: boolean };
 	try {
 		waited = await waitForRun(
 			async () =>
@@ -128,11 +128,19 @@ export async function execute(
 		);
 	} catch (error) {
 		// The run exists and goes on costing money. Name it, so that nobody starts a second one.
-		throw new NodeOperationError(
+		// The original error goes in as the cause (so httpCode and the like survive), and the IDs
+		// are fields of the error rather than only words in its message.
+		const original = error instanceof Error ? error : new Error(String(error));
+		const wrapped = new NodeOperationError(
 			this.getNode(),
-			`${(error as Error).message} The run ${runId} of workflow ${workflowId} was already started and may still be running. Do not start another: read it with Workflow > Get Run.`,
-			{ itemIndex: index },
+			`${original.message} The run ${runId} of workflow ${workflowId} was already started and may still be running. Do not start another: read it with Workflow > Get Run.`,
+			{
+				itemIndex: index,
+				description: `runId: ${runId}, workflowId: ${workflowId}`,
+			},
 		);
+		wrapped.cause = original;
+		throw wrapped;
 	}
 
 	return [
@@ -143,6 +151,7 @@ export async function execute(
 				...stripGraph(waited.run, options.includeCanvas === true),
 				workflowId,
 				timedOut: waited.timedOut,
+				cancelled: waited.cancelled,
 			},
 			pairedItem: { item: index },
 		},

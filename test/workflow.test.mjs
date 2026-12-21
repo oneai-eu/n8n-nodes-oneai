@@ -37,11 +37,11 @@ describe('deriveResult', () => {
 			finishedAt: 'x',
 			costMicro: 5,
 			steps: [
-				{ status: 'done', resultText: 'first' },
-				{ status: 'skipped', resultText: 'skipped text' },
-				{ status: 'done', resultText: 'answer', file: { path: '/a.md' } },
-				{ status: 'failed', resultText: 'late failure' },
-				{ status: 'done', resultText: null },
+				{ status: 'done', agentRunId: 'a1', resultText: 'first' },
+				{ status: 'skipped', agentRunId: 'a2', resultText: 'skipped text' },
+				{ status: 'done', agentRunId: 'a3', resultText: 'answer', file: { path: '/a.md' } },
+				{ status: 'failed', agentRunId: 'a4', resultText: 'late failure' },
+				{ status: 'done', agentRunId: 'a5', resultText: null },
 			],
 		});
 		assert.equal(out.result, 'answer');

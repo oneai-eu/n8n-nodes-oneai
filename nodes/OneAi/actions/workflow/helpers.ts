@@ -26,6 +26,7 @@ export interface WorkflowStep extends IDataObject {
 	nodeId?: string;
 	status?: string;
 	resultText?: string | null;
+	agentRunId?: string | null;
 	file?: IDataObject | null;
 }
 
@@ -41,17 +42,22 @@ export interface WorkflowRun extends IDataObject {
 
 /** Throws the message an author can act on, rather than letting the API answer 413. */
 export function assertInputLength(value: string, label = 'Input'): void {
-	if (value.length > WORKFLOW_INPUT_MAX_LENGTH) {
+	// Counted in characters (code points), not UTF-16 units: an emoji is one character, not two.
+	const length = [...value].length;
+	if (length > WORKFLOW_INPUT_MAX_LENGTH) {
 		throw new Error(
-			`${label} is ${value.length} characters long; oneAI accepts at most ${WORKFLOW_INPUT_MAX_LENGTH}. Shorten it before the oneAI node.`,
+			`${label} is ${length} characters long; oneAI accepts at most ${WORKFLOW_INPUT_MAX_LENGTH}. Shorten it before the oneAI node.`,
 		);
 	}
 }
 
 /**
- * U1, resolved conservatively: the API has no "result" field, so it is the `resultText` of the last
- * step (in the order reached) that is `done` and carries a non-empty text. `file` is the file of
- * the last `done` step that produced one. Both are null rather than absent when there is none.
+ * U1, resolved conservatively: the API has no "result" field. `resultText` is not only an agent's
+ * answer: the spec also uses it for an input's answer, for what a decided approval or a finish
+ * did, and for `true`/`false` of an "If; then" step. So the result is the `resultText` of the last
+ * `done` AGENT step (`agentRunId` set; it is null for every other step) that carries a non-empty
+ * text, in the order the steps are listed, which is the order they were reached. `file` is the
+ * file of the last `done` step that produced one. Both are null rather than absent when there is none.
  */
 export function deriveResult(run: WorkflowRun): {
 	runId: string | undefined;
@@ -66,7 +72,10 @@ export function deriveResult(run: WorkflowRun): {
 	let file: IDataObject | null = null;
 	for (const step of steps) {
 		if (step.status !== 'done') continue;
-		if (typeof step.resultText === 'string' && step.resultText !== '') result = step.resultText;
+		const isAgentStep = typeof step.agentRunId === 'string' && step.agentRunId !== '';
+		if (isAgentStep && typeof step.resultText === 'string' && step.resultText !== '') {
+			result = step.resultText;
+		}
 		if (step.file) file = step.file;
 	}
 	return {
@@ -123,7 +132,7 @@ export function waitSettings(timeoutSeconds: unknown, intervalSeconds: unknown):
 export async function waitForRun(
 	fetchRun: () => Promise<WorkflowRun>,
 	options: WaitOptions,
-): Promise<{ run: WorkflowRun; timedOut: boolean }> {
+): Promise<{ run: WorkflowRun; timedOut: boolean; cancelled: boolean }> {
 	const { timeoutMs, intervalMs } = options;
 	if (!Number.isFinite(timeoutMs) || timeoutMs <= 0 || !Number.isFinite(intervalMs) || intervalMs <= 0) {
 		throw new Error('Timeout and Poll Interval must be finite and greater than 0.');
@@ -133,11 +142,13 @@ export async function waitForRun(
 	let run = await fetchRun();
 	while (!shouldStopWaiting(run.status)) {
 		const remaining = deadline - now();
-		if (remaining <= 0 || options.isCancelled?.() === true) return { run, timedOut: true };
+		// Stopped by the execution (not by the clock): reported apart from a timeout.
+		if (options.isCancelled?.() === true) return { run, timedOut: false, cancelled: true };
+		if (remaining <= 0) return { run, timedOut: true, cancelled: false };
 		await options.sleep(Math.min(intervalMs, remaining));
 		run = await fetchRun();
 	}
-	return { run, timedOut: false };
+	return { run, timedOut: false, cancelled: false };
 }
 
 /**
