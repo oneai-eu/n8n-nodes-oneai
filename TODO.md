@@ -10,7 +10,40 @@
 > This file is **data, not rules.** The rules live in `CLAUDE.md` and `.claude/agents/AGENTS.md`,
 > which are the owner's. Nothing here overrides them.
 
-**Frontier (2026-09-05): `0.3.0` is published.** npm `latest` is **0.3.0**, verified against the
+**Frontier (2026-12-22): `0.4.0` is published** (release `v0.4.0`, PR #25, merge `44ea9fc`). Verified
+against the registry: version, tarball 200, SLSA provenance attestation, 118 JavaScript files in
+`dist/`, the new operations present. The node ships **87 working operations across 14 resources**
+(`node scripts/drift-check.mjs`; the dropdown in `modes.ts` lists 88 because it also carries the
+Update Schema stub), up from 74. `typeVersion` stays **1**. Four review rounds, two live runs (devtest
+`img94` then `img96`), a prod regression of the existing operations. **Not reached live:**
+cancellation while polling and a failing poll (unit tests only), reasoning effort `xhigh`/`max`,
+embedding status `noContent`, the provider picker in the editor, n8n 1.100, admin-only operations,
+and the certification scanner against the published package. The 0.4.1 branch carries the typed
+response shapes (below). Everything under the 2026-09-05 frontier that follows is the 0.3.0 record.
+
+**Open for 0.4.1 and after (owner decides the scope — `OWNER-11`):**
+
+- **BL-29 · Approval trigger.** A polling trigger for "a step is waiting for a person"
+  (`GET /api/workflows/approvals`), deferred out of 0.4.0 by ruling. Needs a second node file, which
+  `panel-check` cannot see (BL-20) — fix that first or the discoverability check goes blind.
+- **BL-30 · CI for pull requests.** Build, `npm test`, the three checkers and
+  `eslint --no-inline-config` on every PR. Today nothing runs on a branch; the four 0.4.0 review rounds
+  and the gates were all run by hand. Touches `.github/workflows/`, so it is a proposal to the owner
+  (the publish path stays untouched).
+- **BL-31 · The certification scanner against the published 0.4.0.**
+  `npx @n8n/scan-community-package @oneai-eu/n8n-nodes-oneai`, parse the output for `✅`/`❌`, never
+  the exit code. The local reproduction shows one finding (`require-continue-on-fail`,
+  `OneAiV1.ts:203`); the real answer was never taken.
+- **BL-32 · Live-verify what 0.4.0 did not reach** (list above). Cancellation and a failing poll need
+  a stopped execution and an injected 5xx; the rest need an n8n UI.
+- **BL-33 · PR #21, the image operations.** Still open; image models changed under it (`gpt-image-2`).
+  Re-measure before deciding.
+- **BF-8 · oneAI: `GET /api/spaces/{id}` no longer returns `id`; a search for spaces returned one
+  where two were expected on production (cause not found).** Not ours; report to the oneAI owners.
+- ✅ **BF-2 · CLOSED by 0.4.0** — `DELETE …/tables/{name}` exists and Dataset > Delete ships, with a
+  typed confirmation and a refusal of `.`/`..`/path-like names (oneAI#4951 is the platform side).
+
+**Previous frontier (2026-09-05): `0.3.0` is published.** npm `latest` is **0.3.0**, verified against the
 registry rather than the CI log — shasum `87b184c4…` matches, 302 files, a SLSA provenance
 attestation is attached, and the package still declares **zero runtime dependencies**. 🔴 **And the
 build reproduced:** the published tarball's `dist/` is **byte-identical** to a local build of `main`
@@ -46,6 +79,12 @@ followed by `docker restart oneai-devtest-n8n` on the host. The `rm -rf` is not 
 ---
 
 ## ▶ Needs the owner — blocking nothing, but nobody else can rule
+
+- **OWNER-11 · What goes into the next release.** Candidates: the typed response shapes (done on the
+  0.4.1 branch, internal only), BL-29 approval trigger (new surface, second node file), BL-30 CI
+  (changes `.github/workflows/`), BL-31 scanner run, BL-33 images. The first is a patch; the others
+  are a minor or a separate decision. Also open: the owner keeps a production key for testing — an
+  agent will not use it without a yes in that session (`CLAUDE.md`, "How a live test is run now").
 
 - **OWNER-10 · The `n8n-workflow` peer floor, or a Compatibility note instead.** The security audit
   bisected published `n8n-workflow` tarballs: on **≤ 1.98.0** (n8n ≤ 1.101.0) a thrown `NodeApiError`

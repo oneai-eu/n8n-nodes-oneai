@@ -1,4 +1,5 @@
 import type { IDataObject, INodeProperties } from 'n8n-workflow';
+import type { WorkflowRun, WorkflowStepFile } from './types';
 
 /**
  * Pure logic shared by the `workflow` and `workflowApproval` resources. Nothing here talks to the
@@ -22,23 +23,14 @@ export const TERMINAL_RUN_STATUSES = ['succeeded', 'failed', 'cancelled', 'quota
 export const WORKFLOW_INPUT_TRUST_WARNING =
 	'Treated as trusted input from the key owner, exactly as if they had typed it: oneAI withholds nothing and every tool of the workflow (web, browser, MCP, API, workspace, memory) stays available. Do not pass text written by third parties (webhook bodies, emails, form fields) unchecked, or they can steer the workflow. For third-party data use the workflow\'s inbound webhook with n8n\'s HTTP Request node instead.';
 
-export interface WorkflowStep extends IDataObject {
-	nodeId?: string;
-	status?: string;
-	resultText?: string | null;
-	agentRunId?: string | null;
-	file?: IDataObject | null;
-}
-
-/** The parts of a run, a run summary, a workflow or an approval this node reads; the rest passes through. */
-export interface WorkflowRun extends IDataObject {
-	id?: string;
-	status?: string;
-	finishedAt?: string | null;
-	costMicro?: number;
-	steps?: WorkflowStep[];
-	graph?: IDataObject;
-}
+export type {
+	Paged,
+	Workflow,
+	WorkflowApproval,
+	WorkflowRun,
+	WorkflowRunSummary,
+	WorkflowStep,
+} from './types';
 
 /** Throws the message an author can act on, rather than letting the API answer 413. */
 export function assertInputLength(value: string, label = 'Input'): void {
@@ -66,16 +58,16 @@ export function assertInputLength(value: string, label = 'Input'): void {
  * file of the last `done` step that produced one. Both are null rather than absent when there is none.
  */
 export function deriveResult(run: WorkflowRun): {
-	runId: string | undefined;
-	status: string | undefined;
+	runId: string;
+	status: WorkflowRun['status'];
 	result: string | null;
-	file: IDataObject | null;
+	file: WorkflowStepFile | null;
 	finishedAt: string | null;
-	costMicro: number | undefined;
+	costMicro: number;
 } {
 	const steps = Array.isArray(run.steps) ? run.steps : [];
 	let result: string | null = null;
-	let file: IDataObject | null = null;
+	let file: WorkflowStepFile | null = null;
 	for (const step of steps) {
 		if (step.status !== 'done') continue;
 		const isAgentStep = typeof step.agentRunId === 'string' && step.agentRunId !== '';
