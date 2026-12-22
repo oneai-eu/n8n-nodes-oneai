@@ -74,12 +74,13 @@ describe('Get Result takes only what an agent answered', () => {
 	});
 });
 
-describe('input length counts characters, not UTF-16 units', () => {
-	it('accepts 4000 emoji, which are 8000 UTF-16 units', () => {
-		assert.doesNotThrow(() => h.assertInputLength('😀'.repeat(4000)));
+describe('input length counts UTF-16 units, as oneAI does', () => {
+	it('refuses 4000 emoji (8000 units): oneAI answers "Must be at most 4000 characters" (devtest, img96)', () => {
+		assert.throws(() => h.assertInputLength('😀'.repeat(4000)), /8000 characters/);
 	});
-	it('refuses 4001 and names the real count', () => {
-		assert.throws(() => h.assertInputLength('😀'.repeat(4001)), /4001 characters/);
+	it('accepts exactly 4000 units and 2000 emoji', () => {
+		assert.doesNotThrow(() => h.assertInputLength('a'.repeat(4000)));
+		assert.doesNotThrow(() => h.assertInputLength('😀'.repeat(2000)));
 	});
 });
 

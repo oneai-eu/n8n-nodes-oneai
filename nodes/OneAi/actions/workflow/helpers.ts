@@ -42,8 +42,9 @@ export interface WorkflowRun extends IDataObject {
 
 /** Throws the message an author can act on, rather than letting the API answer 413. */
 export function assertInputLength(value: string, label = 'Input'): void {
-	// Counted in characters (code points), not UTF-16 units: an emoji is one character, not two.
-	const length = [...value].length;
+	// UTF-16 units, as oneAI counts them (measured on devtest: 4000 emoji = 8000 units are refused
+	// with "Must be at most 4000 characters"). Counting code points here would let them through.
+	const length = value.length;
 	if (length > WORKFLOW_INPUT_MAX_LENGTH) {
 		throw new Error(
 			`${label} is ${length} characters long; oneAI accepts at most ${WORKFLOW_INPUT_MAX_LENGTH}. Shorten it before the oneAI node.`,
