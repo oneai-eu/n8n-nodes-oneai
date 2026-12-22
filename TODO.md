@@ -30,10 +30,10 @@ response shapes (below). Everything under the 2026-09-05 frontier that follows i
   `eslint --no-inline-config` on every PR. Today nothing runs on a branch; the four 0.4.0 review rounds
   and the gates were all run by hand. Touches `.github/workflows/`, so it is a proposal to the owner
   (the publish path stays untouched).
-- **BL-31 · The certification scanner against the published 0.4.0.**
-  `npx @n8n/scan-community-package @oneai-eu/n8n-nodes-oneai`, parse the output for `✅`/`❌`, never
-  the exit code. The local reproduction shows one finding (`require-continue-on-fail`,
-  `OneAiV1.ts:203`); the real answer was never taken.
+- **BL-31 · The certification scanner against the published 0.4.0.** ✅ **Closed 2026-12-23.**
+  `npx @n8n/scan-community-package @oneai-eu/n8n-nodes-oneai` passed all checks (provenance, source
+  `44ea9fc`, analysis). The local `--no-inline-config` run's one finding (`require-continue-on-fail`,
+  `OneAiV1.ts:203`) does not fail the real scanner. Repeat after each release that changes `nodes/`.
 - **BL-32 · Live-verify what 0.4.0 did not reach** (list above). Cancellation and a failing poll need
   a stopped execution and an injected 5xx; the rest need an n8n UI.
 - **BL-33 · PR #21, the image operations.** Still open; image models changed under it (`gpt-image-2`).
@@ -82,8 +82,10 @@ followed by `docker restart oneai-devtest-n8n` on the host. The `rm -rf` is not 
 
 - **OWNER-11 · What goes into the next release.** Candidates: the typed response shapes (done on the
   0.4.1 branch, internal only), BL-29 approval trigger (new surface, second node file), BL-30 CI
-  (changes `.github/workflows/`), BL-31 scanner run, BL-33 images. The first is a patch; the others
-  are a minor or a separate decision. Also open: the owner keeps a production key for testing — an
+  (changes `.github/workflows/`), BL-33 images (BL-31, the scanner run, is done). The typed shapes
+  are on `main` since PR #26 (`855e57e`) with `package.json` still at 0.4.0 — no release has been cut
+  for them; the owner's call whether they ride in the next feature release or get a 0.4.1 of their
+  own. The others are a minor or a separate decision. Also open: the owner keeps a production key for testing — an
   agent will not use it without a yes in that session (`CLAUDE.md`, "How a live test is run now").
 
 - **OWNER-10 · The `n8n-workflow` peer floor, or a Compatibility note instead.** The security audit

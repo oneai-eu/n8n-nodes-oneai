@@ -454,9 +454,14 @@ checker that silently stops running is worth less than none.
 🔴 **Current state, 2026-12-22 (0.4.0, re-measured with the reproduction command below):** exactly
 one error remains, `@n8n/community-nodes/require-continue-on-fail` at `v1/OneAiV1.ts:203` (the router
 handles `continueOnFail` per item; the rule cannot see it). The `node-param-default-missing` finding
-below no longer appears. Whether the published scanner agrees was **not** run against 0.4.0 and
-stays unknown; `npx @n8n/scan-community-package @oneai-eu/n8n-nodes-oneai` is the way to find out now
-that it is on npm. The paragraphs below are the 2026-09-05 record and are kept for the reasoning.
+below no longer appears. 🔴 **The published scanner was run against 0.4.0 on 2026-12-23 and PASSED:**
+provenance check, source fetched from `github.com/oneai-eu/n8n-nodes-oneai@44ea9fc`, package
+analysed, "has passed all security checks". So the local `--no-inline-config` reproduction is
+**stricter** than the real scanner: its one remaining `require-continue-on-fail` finding does not
+fail certification. Keep running the local command (it is the only pre-publish signal) but do not
+read its one finding as a certification failure. The scanner needs the package on npm, so it can
+only be run after a release. The paragraphs below are the 2026-09-05 record and are kept for the
+reasoning.
 
 🔴 **State on 2026-09-05: `0.3.0` and `0.2.0` both FAIL it.** `0.1.9` passed, on 2026-09-03.
 The regression arrived with the static `resource`/`operation` options that made the node findable
