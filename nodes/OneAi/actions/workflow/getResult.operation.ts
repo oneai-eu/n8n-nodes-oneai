@@ -16,7 +16,7 @@ export const description: INodeProperties[] = [
 		required: true,
 		default: '',
 		description:
-			'The run ID returned by Run. The result is the text of the last finished step that produced one, plus the file of a Create File step. oneAI keeps only the 20 newest finished runs.',
+			'The run ID returned by Run. The result is the answer of the last finished agent step (null if none answered), plus the file of a Create File step. oneAI keeps only the 20 newest finished runs.',
 		displayOptions: { show: { resource: ['workflow'], operation: ['getResult'] } },
 	},
 ];

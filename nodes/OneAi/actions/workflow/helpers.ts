@@ -42,6 +42,11 @@ export interface WorkflowRun extends IDataObject {
 
 /** Throws the message an author can act on, rather than letting the API answer 413. */
 export function assertInputLength(value: string, label = 'Input'): void {
+	// Input may come from an expression and be an object or a number: say so, instead of letting
+	// `.length` be undefined and the check pass.
+	if (typeof value !== 'string') {
+		throw new Error(`${label} must be text, but it is ${value === null ? 'null' : typeof value}.`);
+	}
 	// UTF-16 units, as oneAI counts them (measured on devtest: 4000 emoji = 8000 units are refused
 	// with "Must be at most 4000 characters"). Counting code points here would let them through.
 	const length = value.length;

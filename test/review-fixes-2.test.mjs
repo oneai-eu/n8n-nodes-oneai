@@ -84,6 +84,14 @@ describe('input length counts UTF-16 units, as oneAI does', () => {
 	});
 });
 
+describe('input that is not text', () => {
+	it('is refused with a clear message instead of passing the length check', () => {
+		for (const bad of [{ a: 1 }, 42, null, undefined]) {
+			assert.throws(() => h.assertInputLength(bad), /must be text/, String(bad));
+		}
+	});
+});
+
 describe('waiting reports a cancellation apart from a timeout', () => {
 	it('returns cancelled, not timedOut', async () => {
 		const out = await h.waitForRun(async () => ({ status: 'running' }), {
@@ -113,7 +121,8 @@ describe('waiting reports a cancellation apart from a timeout', () => {
 			() => true,
 		);
 		const [row] = await run.execute.call(ctx, 0);
-		assert.equal(row.json.cancelled, true);
+		assert.equal(row.json.executionCancelled, true);
+		assert.equal('cancelled' in row.json, false, 'the old field name is gone');
 		assert.equal(row.json.timedOut, false);
 		assert.equal(row.json.runId, 'r9');
 	});
@@ -125,10 +134,12 @@ describe('a failed status poll keeps the original error and the IDs', () => {
 			{ workflowId: 'w1', input: 'hi', options: { waitForCompletion: true, timeout: 30, pollInterval: 1 } },
 			(o) => {
 				if (o.method === 'POST') return { runId: 'r7' };
-				throw Object.assign(new Error('boom'), { httpCode: '502' });
+				throw Object.assign(new Error('boom'), { httpCode: '502', description: 'upstream said no' });
 			},
 		);
 		await assert.rejects(run.execute.call(ctx, 0), (error) => {
+			assert.equal(error.httpCode, '502', 'httpCode is on the top-level error');
+			assert.match(String(error.description), /upstream said no/);
 			assert.match(error.message, /r7/);
 			assert.match(String(error.description), /runId: r7/);
 			assert.match(String(error.description), /workflowId: w1/);

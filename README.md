@@ -28,7 +28,7 @@ Turning **Gateway Only** on hides the hub-only resources. A workflow built again
 
 ## Supported Resources & Operations
 
-**88 operations across 14 resources**. The tables below are derived from `nodes/OneAi/modes.ts`, the same file the node's **Resource** and **Operation** dropdowns are built from, and they follow the order the dropdown shows. Names and descriptions are the ones the dropdown shows, verbatim. Operations that exist as source files but are not dispatched are not listed here, because they ship to nobody.
+**87 working operations across 14 resources.** The dropdown lists one more, Update Schema, which oneAI removed and which only returns an error. The tables below are derived from `nodes/OneAi/modes.ts`, the same file the node's **Resource** and **Operation** dropdowns are built from, and they follow the order the dropdown shows. Names and descriptions are the ones the dropdown shows, verbatim. Operations that exist as source files but are not dispatched are not listed here, because they ship to nobody.
 
 ### AI (8 operations)
 
@@ -261,14 +261,14 @@ Runs oneAI's multi-step agent workflows as one step of an n8n workflow. The **Wo
 |---|---|
 | Run | Starts a run (`input` up to 4000 characters, longer text is refused before any request). Returns `{ runId, workflowId }`, or with **Wait For Completion** the finished run |
 | Get Run | Status, steps and cost of one run. The canvas (`graph`) is dropped unless **Include Canvas** is on |
-| Get Result | `result` (text of the last finished step that produced one), `file` (the file of a Create File step, which feeds `Space > Download File`), `status`, `finishedAt`, `costMicro` |
+| Get Result | `result` (the answer of the last finished agent step; `null` if no agent step answered), `file` (the file of a Create File step, which feeds `Space > Download File`), `status`, `finishedAt`, `costMicro` |
 | List | Your own workflows, filterable by status, search and tag IDs. `graph` is dropped by default |
 | List Runs | The recent runs of one workflow |
 | Cancel Run | Stops a running run |
 
 **Wait For Completion** polls until the run is finished **or is waiting for a person** (an approval or input step would otherwise hang until the timeout), with a **Timeout** (default 300 s) and a **Poll Interval** (default 5 s). A timeout is not an error: the run goes on in oneAI and the output carries its current status and `timedOut: true`.
 
-Things to plan for: every run costs money (`costMicro`); a workflow allows **three runs at once** and a fourth is answered with an error, so use Batching or a Wait node when looping over many items; oneAI keeps only the **20 newest finished runs** per workflow, so read the result while waiting rather than storing the run ID for later. `Get Result` is derived by this node, not stated by the API: it is the answer of the last finished **agent** step. The text of an If, approval, input or finish step is not an answer and is ignored. For a workflow whose last agent step only reports what it did (for example "email sent"), read `steps` with `Get Run` instead. On timeout the output has `timedOut: true`; if the execution was stopped while waiting it has `cancelled: true` instead.
+Things to plan for: every run costs money (`costMicro`); a workflow allows **three runs at once** and a fourth is answered with an error, so use Batching or a Wait node when looping over many items; oneAI keeps only the **20 newest finished runs** per workflow, so read the result while waiting rather than storing the run ID for later. `Get Result` is derived by this node, not stated by the API: it is the answer of the last finished **agent** step. The text of an If, approval, input or finish step is not an answer and is ignored. For a workflow whose last agent step only reports what it did (for example "email sent"), read `steps` with `Get Run` instead. On timeout the output has `timedOut: true`; if the n8n execution was stopped while waiting it has `executionCancelled: true` instead. That field is about the n8n execution only: a run cancelled in oneAI (for example with Cancel Run) shows `status: "cancelled"` and `executionCancelled: false`.
 
 🔴 **Trust warning — the `input` is trusted input.** A run started with an API key is treated as input from the key's owner, exactly as if they had typed it. oneAI withholds nothing and every tool the workflow has (web, browser, MCP, API, workspace, memory) stays available. If you pipe a webhook body, an email or a form field into **Input**, a stranger can steer that workflow. This node cannot detect where the text came from. For third-party data, use the workflow's inbound webhook through n8n's HTTP Request node. **Run** and **Cancel Run** are also reachable by an AI Agent that uses this node as a tool.
 

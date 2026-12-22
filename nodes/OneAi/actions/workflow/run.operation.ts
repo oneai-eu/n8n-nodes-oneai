@@ -128,17 +128,21 @@ export async function execute(
 		);
 	} catch (error) {
 		// The run exists and goes on costing money. Name it, so that nobody starts a second one.
-		// The original error goes in as the cause (so httpCode and the like survive), and the IDs
-		// are fields of the error rather than only words in its message.
+		// The IDs are fields of the error rather than only words in its message. n8n's error UI
+		// reads `httpCode` and `description` from the top-level error, not from its cause, so both
+		// are carried over from the original, which also stays as the cause.
 		const original = error instanceof Error ? error : new Error(String(error));
+		const carried = original as Error & { httpCode?: string; description?: string | null };
+		const ids = `runId: ${runId}, workflowId: ${workflowId}`;
 		const wrapped = new NodeOperationError(
 			this.getNode(),
 			`${original.message} The run ${runId} of workflow ${workflowId} was already started and may still be running. Do not start another: read it with Workflow > Get Run.`,
 			{
 				itemIndex: index,
-				description: `runId: ${runId}, workflowId: ${workflowId}`,
+				description: carried.description ? `${carried.description} (${ids})` : ids,
 			},
 		);
+		if (carried.httpCode !== undefined) Object.assign(wrapped, { httpCode: carried.httpCode });
 		wrapped.cause = original;
 		throw wrapped;
 	}
@@ -151,7 +155,8 @@ export async function execute(
 				...stripGraph(waited.run, options.includeCanvas === true),
 				workflowId,
 				timedOut: waited.timedOut,
-				cancelled: waited.cancelled,
+				// The n8n execution was stopped. Not the run's own `status: 'cancelled'`.
+				executionCancelled: waited.cancelled,
 			},
 			pairedItem: { item: index },
 		},
