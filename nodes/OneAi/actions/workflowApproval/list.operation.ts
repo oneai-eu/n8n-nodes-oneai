@@ -1,7 +1,7 @@
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
 import { oneAiApiRequest } from '../../transport';
 import { collectPages, pagingProperties } from '../workflow/helpers';
-import type { WorkflowRun } from '../workflow/helpers';
+import type { Paged, WorkflowApproval } from '../workflow/helpers';
 
 /**
  * `GET /api/workflows/approvals`: the queue of steps waiting for a person right now, oldest first.
@@ -44,14 +44,14 @@ export async function execute(
 	const qs: { workflowId?: string } = {};
 	if (filters.workflowId) qs.workflowId = filters.workflowId;
 
-	const approvals = await collectPages<WorkflowRun>(async (page, pageSize) => {
-		const response = await oneAiApiRequest.call(this, {
+	const approvals = await collectPages<WorkflowApproval>(async (page, pageSize) => {
+		const response = (await oneAiApiRequest.call(this, {
 			method: 'GET',
 			endpoint: '/api/workflows/approvals',
 			qs: { ...qs, page, pageSize },
-		});
+		})) as Paged<'approvals', WorkflowApproval>;
 		return {
-			rows: (response.approvals as WorkflowRun[]) ?? [],
+			rows: response.approvals ?? [],
 			hasNextPage: response.hasNextPage === true,
 		};
 	}, limit);

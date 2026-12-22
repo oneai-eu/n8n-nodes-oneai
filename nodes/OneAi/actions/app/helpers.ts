@@ -12,33 +12,45 @@ import type { IDataObject, INodeProperties } from 'n8n-workflow';
 export const PLATFORM_PARAM_PREFIX = 'oneai_';
 
 /** Body of `POST …/canvas-query` and `POST …/canvas-write`: `additionalProperties: false`. */
-export interface CanvasCallBody extends IDataObject {
+// The types below are written out of the spec and are `type` aliases, not interfaces extending
+// `IDataObject`: an alias of an object type is assignable to `IDataObject`, so no loose record is
+// needed. `IDataObject` remains for exactly two things the spec calls only "object": the app
+// author's `params` and the rows a bound query returns (columns the node cannot know).
+export type CanvasCallBody = {
 	name: string;
 	params?: IDataObject;
-}
+};
 
-export interface CanvasQueryResponse extends IDataObject {
+/** `POST …/canvas-query` 200. */
+export type CanvasQueryResponse = {
 	rows: IDataObject[];
 	rowCount: number;
 	truncated: boolean;
-}
+};
 
-export interface CanvasWriteResponse extends IDataObject {
+/** `POST …/canvas-write` 200. */
+export type CanvasWriteResponse = {
 	ok: boolean;
 	changes: number;
 	results: Array<{ changes: number; rows: IDataObject[]; truncated: boolean }>;
 	version: number;
-}
+};
 
-export interface CanvasBindings extends IDataObject {
-	canvas?: {
-		dataBindings?: {
-			space?: string;
-			reads?: Array<{ name: string; sql: string; maxRows?: number | null }>;
-			writes?: Array<{ name: string; statements: string[]; public?: boolean }>;
-		};
+export type CanvasRead = { name: string; sql: string; maxRows?: number };
+export type CanvasWrite = { name: string; statements: string[]; public?: boolean };
+
+/** `GET …/artifacts/{artifactId}/canvas` 200; the node reads only `canvas.dataBindings`. */
+export type CanvasBindings = {
+	canvas: {
+		html: string;
+		dataBindings?: { space: string; reads?: CanvasRead[]; writes?: CanvasWrite[] };
+		fileBindings?: { space: string; files?: Array<{ name: string; path: string }>; writePrefix?: string };
+		files?: Array<{ path: string; content: string }>;
+		runtimeVersion?: 'esm-1';
 	};
-}
+	theme?: { primary: string; accent: string };
+	publishing: { publishedVersion?: number; draftUnpublished: boolean };
+};
 
 /**
  * Reads the `Parameters` field. It is a JSON object whose keys are the app author's own, so it is

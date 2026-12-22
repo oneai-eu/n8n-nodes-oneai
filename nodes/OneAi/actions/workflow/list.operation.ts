@@ -1,7 +1,7 @@
 import type { IExecuteFunctions, INodeExecutionData, INodeProperties } from 'n8n-workflow';
 import { oneAiApiRequest } from '../../transport';
 import { collectPages, pagingProperties, stripGraph } from './helpers';
-import type { WorkflowRun } from './helpers';
+import type { Paged, Workflow } from './helpers';
 
 /** `GET /api/workflows`. Each item carries its whole canvas, so `graph` is dropped by default. */
 export const description: INodeProperties[] = [
@@ -70,14 +70,14 @@ export async function execute(
 	if (filters.status) qs.status = filters.status;
 	if (filters.tagIds) qs.tagIds = filters.tagIds;
 
-	const workflows = await collectPages<WorkflowRun>(async (page, pageSize) => {
-		const response = await oneAiApiRequest.call(this, {
+	const workflows = await collectPages<Workflow>(async (page, pageSize) => {
+		const response = (await oneAiApiRequest.call(this, {
 			method: 'GET',
 			endpoint: '/api/workflows',
 			qs: { ...qs, page, pageSize },
-		});
+		})) as Paged<'workflows', Workflow>;
 		return {
-			rows: (response.workflows as WorkflowRun[]) ?? [],
+			rows: response.workflows ?? [],
 			hasNextPage: response.hasNextPage === true,
 		};
 	}, limit);
