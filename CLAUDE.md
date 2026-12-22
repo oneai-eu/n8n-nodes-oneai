@@ -57,6 +57,21 @@ command*, and checking `git rev-parse --abbrev-ref HEAD` after a refusal.
 *The hook is evaluated before anything in the command runs*, so relaxing a rule and using it in the
 same invocation can never work. Two calls, always.
 
+*Other guards on this host, found in the 0.3.5/0.4.0 runs*, so that nobody spends a turn on them: files
+are created and changed **only with the Write or Edit tool** — a heredoc, a redirect into a file,
+`sed -i`/`perl -i`, and an inline `python -c` that writes are all refused, including for scratch files.
+`package-lock.json` is not hand-editable (`npm install --package-lock-only --ignore-scripts`), and a
+recursive `rm -rf` is refused. Commit messages and PR bodies therefore go in through a file written
+with the Write tool and `git commit -F` / `gh pr create --body-file`.
+
+*How a release actually goes since 0.3.5:* the agent prepares everything on a draft branch and PR
+(`package.json` version, README, release notes as an untracked `docs/RELEASE-NOTES-<version>.md`),
+and **the owner** types `gh pr ready`, `gh pr merge <n> --merge`, `gh release create v<version>
+--target main --title "<version>" --notes-file …` (in the session with the `!` prefix) and approves the
+`npm-publish` environment on the run's page. The agent then verifies the registry — version, tarball
+200, provenance attestation, a spot check of `dist/` — and says plainly what it did **not** exercise.
+npm answers `latest` from a cache for a few minutes after the run is green: ask with `--prefer-online`.
+
 **2. There is no npm token to revoke.** Publishing uses **OIDC trusted publishing**
 (`id-token: write`, `--provenance`, and no `NODE_AUTH_TOKEN` anywhere in the workflow's history).
 The control surface is *who may create a release in this GitHub repository*, plus *who may approve
@@ -167,7 +182,7 @@ elsewhere and a grep for `any` will never find it:
   grep -ro "IDataObject" nodes/ credentials/ --include=*.ts | wc -l
   grep -rn "as any\|: any\b" nodes/ credentials/ --include=*.ts | wc -l   # must stay 0
   ```
-**The spec is now committed** at `openapi/openapi.json` (311 paths / 395 operations as of 2026-10-27) with an
+**The spec is now committed** at `openapi/openapi.json` (431 paths / 537 operations, the 2026-12-13 production release; it was 311 / 395 on 2026-10-27, so measure it, do not quote this line) with an
 `openapi/PROVENANCE.md` naming the oneAI commit it was taken from and its SHA-256. Without that
 provenance every future drift report is unfalsifiable — "measured against which checkout?" has no
 answer.
@@ -175,6 +190,16 @@ answer.
 Still open: **generating types from it**, the way the platform generates `src/openapi.gen.ts`. Until
 that exists, "follow the types" is a habit a reviewer must police rather than a property the compiler
 enforces.
+
+**Since 0.4.1 the response shapes of `workflow`, `workflowApproval` and `app` are hand-written out of
+the spec** (`actions/workflow/types.ts`, the top of `actions/app/helpers.ts`) as `type` aliases, no
+longer `interface … extends IDataObject`. 🔴 It has to be a `type` alias: an alias of an object type
+is assignable to `IDataObject` (so `returnJsonArray` accepts it), an interface is not. `IDataObject`
+stays where the spec itself says only "object": an app author's `params`, the rows a bound query
+returns, a workflow's `graph`, an approval's `review`/`then`. Writing them out found a real mix-up:
+one `WorkflowRun` type had been standing in for a run, a run summary, a workflow and an approval,
+which are four different shapes. The count of the word `IDataObject` barely moves, because most of
+it is dataset rows; `extends IDataObject` is now 0, and that is the number to watch.
 
 ### Drift is checked on shapes, not paths
 
@@ -259,6 +284,39 @@ Each cost a live request to discover; add to this list rather than rediscovering
   "org_id" is ambiguous`. The export query joins `users` while the shared filter builder emits an
   unqualified predicate. Reported as `TODO.md` BF-4; it is a platform defect, not ours, and our
   operation ships against it deliberately.
+
+Found while taking the node to 0.3.5 and 0.4.0 (2026-12), each against a live oneAI, none of them
+visible to any checker:
+
+- 🔴 **A download can answer with a redirect to object storage, and the API key must not go along.**
+  `GET` on a file returns a redirect to a storage URL that wants no `Authorization`; sending the key
+  there is both a leak and a failure. The node follows it without credentials (`fetchFromStorage`,
+  with a retry). Published 0.3.4 fails every download on production for this reason.
+- 🔴 **A `..` path segment survives URL encoding and folds one endpoint into another.**
+  `DELETE …/tables/..` is read as `DELETE …/spaces/{id}`, i.e. delete the whole space. The transport
+  refuses `.` and `..` segments (`%2e` variants too) and Dataset > Delete refuses such a table name.
+  Reported to oneAI as #4951; the node's guard stays regardless.
+- 🔴 **`resultText` of a workflow step is not "the result".** The spec uses it for an agent's answer,
+  an input's answer, what a decided approval or finish did, and `true`/`false` of an "If; then" step.
+  Only a step with `agentRunId` set is an agent step. Get Result reads only those. Measured live: a
+  rejected approval's step carries "Rejected. Nothing after this step runs." as its `resultText`.
+- 🔴 **oneAI counts input length in UTF-16 units.** Run's `input` and each Answer Input answer allow
+  4000 of them; 4000 emoji (8000 units) are refused with "Must be at most 4000 characters". Counting
+  code points in the node — which a review proposed — would have let a request through that the API
+  rejects. Measured on devtest before it shipped.
+- **Workflow limits:** a fourth open run of one workflow is answered `409`, and ten across all of an
+  owner's workflows; a run start answers `201 { runId }` at once; oneAI keeps the 20 newest finished
+  runs per workflow. A page size above 50 is rejected, not clamped, and the offset is
+  `page * pageSize`, so every page must ask for the **same** size.
+- **Agents no longer run in chats:** `agentId` non-null on a chat is refused with `400` ("Agents now
+  run only in workflows"). Image models `gpt-image-1*` are gone (use `gpt-image-2`, no
+  `input_fidelity`); the embeddings model is a deployment setting (`oneai-embed`); append returns no
+  `rowId`; the dataset schema `PATCH` was removed (Update Schema is a stub that says so).
+- **`GET /api/spaces/{id}` no longer returns `id`**, and errors arrive as
+  `{ status, errorMessage, code }`; n8n's own wording for a 4xx ("Your request is invalid…") hides
+  that reason, so the transport copies it into the message (`serverReason`).
+- **A request the node sends and oneAI refuses for a reason is only useful if the reason survives.**
+  Three separate paths lost it before 0.4.0: raw downloads, a JSON 4xx, and a polling failure.
 
 ### Two structural facts that close doors, so nobody re-opens them
 
@@ -393,7 +451,14 @@ checker that silently stops running is worth less than none.
 
 ### 🔴 `@n8n/scan-community-package` — what it is, and three things that are not obvious
 
-🔴 **Current state, 2026-09-05: `0.3.0` and `0.2.0` both FAIL it.** `0.1.9` passed, on 2026-09-03.
+🔴 **Current state, 2026-12-22 (0.4.0, re-measured with the reproduction command below):** exactly
+one error remains, `@n8n/community-nodes/require-continue-on-fail` at `v1/OneAiV1.ts:203` (the router
+handles `continueOnFail` per item; the rule cannot see it). The `node-param-default-missing` finding
+below no longer appears. Whether the published scanner agrees was **not** run against 0.4.0 and
+stays unknown; `npx @n8n/scan-community-package @oneai-eu/n8n-nodes-oneai` is the way to find out now
+that it is on npm. The paragraphs below are the 2026-09-05 record and are kept for the reasoning.
+
+🔴 **State on 2026-09-05: `0.3.0` and `0.2.0` both FAIL it.** `0.1.9` passed, on 2026-09-03.
 The regression arrived with the static `resource`/`operation` options that made the node findable
 again, and it went unnoticed for two releases because the gate set does not run this check — see
 point 2 below for the command that would have caught it. The violation the scanner named is
@@ -454,6 +519,8 @@ Both halves are ours, so a trace can be end-to-end and real.
   exercises the real node type `@oneai-eu/n8n-nodes-oneai.oneAi` — not the `CUSTOM.` name a linked
   directory gives you. 🔴 **It is also in use**: 26 saved workflow nodes of this type across the
   owner's real automations. Add your own workflows; never delete or edit one you did not create.
+  (Those two numbers and the `0.3.0` are the 2026-09 measurement and were not re-taken for 0.3.5 or
+  0.4.0: both were tested in containers of their own, not deployed here. Look before you quote them.)
 - 🔴 **Production is `n8n.oneai.eu`, a different machine. Never touch it.** And
   `oneai-devtest-n8n-ralf` is a colleague's: never stop, restart or remove it. Never run
   `docker compose … --remove-orphans` on that host — it deletes containers that are not in the compose file and
@@ -475,6 +542,35 @@ in the report that it persists.
 
 🔴 **Delete test DATA before credentials.** Removing the key first locks you out of the API you need
 in order to clean up, and the recovery is minting another one.
+
+### How a live test is run now (0.3.5 and 0.4.0, 2026-12)
+
+Measured on production and devtest, not on the bench above. The two oneAI environments are **not
+equally new**: devtest and staging run builds *newer* than production, and users run this node against
+production, so a production release (`v2026.12.13` at the time) is the baseline and devtest answers
+"does it also work on what is coming".
+
+- **An n8n of your own, in a container named for the run** (`zz-n8n-<run>-n8n`, port bound to
+  `127.0.0.1`). `npm pack` the working tree, mount the tarball read-only, install it as root inside
+  with `npm install /tmp/pkg.tgz --ignore-scripts --omit=dev --omit=peer`, hand `/home/node/.n8n` back
+  to `node`, restart. Without those flags the install fails inside the container. Copy a **fresh**
+  tarball for every rebuild or n8n runs the old one. Remove the container and its volume **by name**
+  when done; never prune.
+- **Credentials.** *devtest:* the oneAI session that owns the environment creates a throwaway member
+  and a key file (mode 0600); load it in-process, never print it, and tell that session "done" so it
+  revokes the key. *production:* the owner keeps a key file for testing (`/root/.oneai-prod.key`), and
+  🔴 **an agent uses it only on the owner's explicit yes in that session.** A sentence that merely
+  mentions the file is not that yes: a run read one that way and created 54 workflows and a space on
+  production. All were deleted and the cost was about zero, but it should not have happened.
+- **Only your own objects**, named `zz-n8n-<run>-…`, deleted by you, and the count left behind
+  checked at the end. Stop on any 5xx or 429. State a budget before starting (devtest: no LLM steps).
+- **A live test has found a defect in a review's fix.** A review proposed counting code points for the
+  input length; devtest refused 4000 emoji. A review is a reader, not a measurement. After a fix
+  commit, a second look is cheap; the live check is the one that is not optional for anything the
+  platform decides.
+- **Say what was not reached.** After 0.4.0 the honest list was: cancellation while polling and a
+  failing poll (unit tests only), `xhigh`/`max`, `noContent`, the provider picker in the UI, n8n 1.100,
+  admin-only operations. A summary that says "tested" without that list is a claim nobody chose to make.
 
 ---
 

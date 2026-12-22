@@ -29,6 +29,28 @@ different machine, and copying across the difference is the failure mode to guar
  6  node-docs                ── README, codex, the published surface
 ```
 
+**What the 0.3.5 and 0.4.0 runs actually did, and what the order above should now include.** The
+run was architect → implementers by operation family → the gates → live tests in a container of its
+own → **`/code-review high` on the draft PR, repeated after every fix commit** → docs. Three things
+came out of that and are now part of the process:
+
+1. 🔴 **A review round is not finished when its findings are fixed; the fix commit is new code that
+   nobody has read.** 0.4.0 took four rounds. Rounds 2–4 each found something the previous fix
+   introduced or left (a missing guard, a misleading field name, a comment that claimed more than the
+   code did). Run the next round over *only* the fix commits (`<last-reviewed>..HEAD`): it is small
+   and cheap, and it is the one that catches the fix's own mistakes.
+2. 🔴 **A review proposes; a measurement decides.** Round 3 proposed counting the input length in
+   code points. The live check on devtest showed oneAI counts UTF-16 units and would have refused
+   what the node let through. Anything the *platform* decides (limits, formats, error text) is
+   verified against the platform before a review's suggestion is accepted.
+3. 🔴 **A reviewer can be wrong about the world, too.** Round 4 called a behaviour change "a break of
+   the already released 0.4.0" when 0.4.0 was still a branch. Check the claim's premise (what is
+   released, what is merged) before acting on its severity.
+
+Work that needs a **oneAI session** (a throwaway member on devtest, a platform question, an answer
+about what a field means) goes through the session that owns that environment, by message, and the
+agent waits for the answer rather than reaching around it. Say "done" afterwards so it can clean up.
+
 The **⏸ GATE** after the architect is the only mandatory stop. Selection is a product decision
 (`CLAUDE.md`, "What belongs in the node") and an agent may propose it but never rule it.
 
@@ -55,9 +77,13 @@ across several input items, and binary output land or fail.
 establish a requirement) · `LIVE-PROVEN` (you sent it and saw the answer) · `NOT-REACHED`. Saying
 `NOT-REACHED` is a result. A leg silently skipped becomes a claim nobody chose to make.
 
-**🔴 Measure the shipped surface, not the files.** 29 `*.operation.ts` are commented out of the
-router. They are on disk, no lint rule sees them, and every file-based count includes them. The
-router is the authority on what ships.
+**🔴 Measure the shipped surface, not the files.** Operation files that are on disk but not in the
+router are invisible to every lint rule, and every file-based count includes them (29 were parked
+when this was written; `paired-item-check` reported **0 parked** at 0.4.0). The router is the
+authority on what ships, and the tools disagree for a reason you should know before quoting a
+number: `drift-check` counts **87** dispatched operations, `modes.ts` (the dropdown, and what
+`panel-check` and `paired-item-check` read) lists **88**, because it also lists the Update Schema stub
+that only explains that oneAI removed the endpoint. Say which one you mean.
 
 **🔴 Measure `origin/main`, not the local checkout.** It has been four commits behind and npm
 `latest` two releases ahead. Both analyses that skipped this step reported the wrong thing.
@@ -127,8 +153,11 @@ worked example of a good answer, not as an open item; no sign-in/OAuth surface a
 ### `node-implementer` — one operation family per run
 
 Writes `*.operation.ts` + the router arm + the `modes.ts` entry, following the file next door rather
-than inventing a shape. Types come from the generated spec types; `as any` is forbidden and `unknown`
-is not the escape hatch either.
+than inventing a shape. Types come from the spec; `as any` is forbidden and `unknown` is not the
+escape hatch either. Response shapes are written as `type` aliases, **not** `interface … extends
+IDataObject` (an alias is assignable to `IDataObject`, so no loose record is needed), one shape per
+spec schema — a run, a run summary, a workflow and an approval are four types, not one. `IDataObject`
+is for what the spec calls only "object".
 
 🔴 Two things it must do that are easy to skip: wire the operation into the **router** (an operation
 file nobody dispatches is invisible), and get **`pairedItem` right** — name the input item, do not
@@ -173,8 +202,9 @@ open it the next morning and try the thing. Replace the installed community pack
 restart it; production is `n8n.oneai.eu` and the `-ralf` container is a colleague's. oneAI to trace
 against is **devtest** on the same host.
 
-🔴 **The bench is no longer empty.** It runs the published `@oneai-eu/n8n-nodes-oneai@0.3.0` on n8n
-**2.37.9** and carries **26 saved workflow nodes of this type inside the owner's real automations**.
+🔴 **The bench is no longer empty.** As measured in 2026-09 (not re-taken since; look first) it runs
+the published `@oneai-eu/n8n-nodes-oneai@0.3.0` on n8n **2.37.9** and carries **26 saved workflow
+nodes of this type inside the owner's real automations**.
 Never delete or edit a workflow you did not create, and read the `typeVersion` rules as concrete:
 those 26 nodes are the ones a renamed parameter breaks silently.
 
@@ -189,6 +219,20 @@ via `/api/auth/check`, `oai-gk_` against the Gateway. Never print a key; delete 
 verify the deletion.
 
 Prove the artefact first: a trace against a stale build is worse than no trace.
+
+🔴 **Since 0.3.5 a trace normally runs in a container of the run's own** (`CLAUDE.md`, "How a live
+test is run now"), not on the bench: install the packed tarball, not the working directory, and copy
+a fresh tarball for every rebuild. It exercises the real node type. It does **not** deploy anything
+for the owner, so a run that ends this way must say that the bench was *not* updated.
+
+🔴 **Production is for reading, and only with a yes.** The owner may leave a production key file for
+testing; it is not a standing permission. An agent uses it only after the owner says so in that
+session, creates nothing there unless that yes names it, and deletes what it created. devtest is
+where objects are created, with a key from the oneAI session that owns it. The two are not equally
+new: devtest is *ahead* of production, so a green devtest run proves "works on what is coming", and
+production is the baseline users have.
+
+Finish with an explicit list of what the trace did **not** reach.
 
 ### `node-docs` — the published surface
 

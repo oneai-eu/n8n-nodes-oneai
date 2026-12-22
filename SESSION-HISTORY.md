@@ -10,6 +10,86 @@
 
 ---
 
+## Session 0007 — 0.3.5 and 0.4.0: catching up with a platform that moved (2026-12-20 → 2026-12-22)
+
+🔴 **A gap first.** Releases `0.3.1` – `0.3.4` (Sept–Dec: chat message and project-favorite fixes,
+retrying requests oneAI never received) have **no entry here**; the log goes from Session 0006
+straight to this one. Their story is in `git log` and the releases only. Not reconstructed.
+
+**What happened.** The node had not been updated for months. A drift check against the current oneAI,
+plus a four-agent read-only analysis of both repositories, found a platform that had changed
+underneath it: a new workflow/agent system, approvals, Canvas apps, a bigger dataset surface, and own
+text-to-speech and speech-to-text models. Two releases followed, both on a branch with a draft PR,
+reviewed by `/code-review`, and released by the owner by hand.
+
+- **`0.3.5`** — *work again on current oneAI.* Run live against production (n8n 2.37.9 and 1.100.0):
+  62 of 75 operations worked, 12 could only be shown to be refused (admin or second user needed),
+  Update Schema was gone upstream. Fixed: speech models and a language dropdown (German default;
+  de/en, and fr/es/it in the backend), `gpt-image-2` replacing dead `gpt-image-1*`, the embedding
+  default, **downloads** (published `0.3.4` fails every one on production: the file endpoint answers a
+  redirect to object storage and the key must not follow it), folder paging bounded, and the credential
+  scrubbed through the whole cause chain.
+- **`0.4.0`** — *87 operations (74 before).* Workflows (Run with an optional wait, Get Run, Get
+  Result, List, List Runs, Cancel Run), approvals (List, Decide, Answer Input), Canvas apps (Get
+  Bindings, Run Query, Run Write), Dataset > Delete; dropdowns brought up to date (reasoning effort,
+  audit origins, embedding status, a provider list read from oneAI); and oneAI's own refusal reason in
+  the error message. **No parameter renamed, `typeVersion` still 1.**
+
+**Decided by the owner (D1–D7, "ok, wie empfohlen"):** workflows *and* approvals in one release;
+the trust caveat of an API-key run is documentation only; Run, Decide, Run Write and Dataset > Delete
+stay reachable by an AI agent with plain action strings; **no approval trigger** (deferred, BL-29);
+Dataset > Delete keeps its typed name confirmation; the dropdown corrections go into 0.4.0, not a
+separate patch; DOCX and workspaces dropped.
+
+**Overturned, with evidence.**
+- 🔴 **A reviewer's fix was wrong, and only a live call showed it.** Review round 3 proposed counting
+  Run's input length in code points. devtest answered "Must be at most 4000 characters" to 4000 emoji:
+  oneAI counts UTF-16 units. Reverted the same day (`458ae2d`).
+- **A review's premise was wrong, too.** Round 4 called narrowing Get Result "a break of the released
+  0.4.0" when 0.4.0 was a branch. Severity re-judged by what was actually released.
+- **The first Get Result was a guess, and a documented one.** It took the last step with any
+  `resultText`; the spec says that field also carries an input's answer, what an approval did and the
+  `true`/`false` of an If step. Live on devtest a *rejected* approval carried "Rejected. Nothing after
+  this step runs.", which the first version would have returned as the workflow's result.
+- 🔴 **A guard was missing in the node, found in review round 2 and then confirmed live on
+  production (the space survived):** a `..` path segment survives URL encoding, so `DELETE …/tables/..` is read as deleting the space. Refused
+  in the transport and in Dataset > Delete; reported upstream as oneAI#4951.
+- **Four review rounds, not one.** Round 2 had ten findings (a wait that gave up before its timeout,
+  a poll that kept running after the execution was stopped, list paging that repeated rows). Rounds 3
+  and 4 found what the previous fix introduced or left, which is why `AGENTS.md` now says a review round
+  is not finished when its findings are fixed.
+
+**An error of mine, recorded because the next run should not repeat it.** On production, with the
+owner's key and on a reading of one ambiguous sentence as approval, a live check created **54
+workflows and a space**. It was not an explicit yes. Everything was deleted (0 left, cost about 0), the
+oneAI session that coordinates the platform queried it, and I said so to it and to the owner. The rule
+is now in `CLAUDE.md` and `AGENTS.md`: production is used only on a yes in that session, naming what
+may be created.
+
+**What the live runs proved.** devtest (`img94`, then `img96`; a throwaway member, no LLM steps, about
+20–25 requests): every new operation passes — including wait stopping on a parked approval, the 4000
+character limit, `409` on the fourth open run, Decide approve *and* reject, Answer Input, the app
+read/write/bindings trio, Dataset > Delete with its confirmation, Space List by provider. Production
+(regression of the old operations with the 0.4.0 package): datasets 22/22; chats, artifacts, projects,
+images, embeddings, audit as on 0.3.5; spaces and files 15/17 (the platform no longer returns `id` on
+`GET /api/spaces/{id}`; one search returned one space where two were expected, cause unexplained).
+
+**NOT reached.** Cancellation while polling and a failing poll (unit tests only); `xhigh`/`max`;
+`noContent`; the provider picker in the editor; n8n 1.100 for the new operations; admin-only
+operations; add-user/add-team and space-sync success; the certification scanner against the published
+package (only its ESLint reproduction was run: one finding, `OneAiV1.ts:203`). The bench
+`n8n.oneai.de` was **not** updated; both releases were tested in containers of their own.
+
+**Owner actions this session**, by hand with `!`: `gh pr ready`, `gh pr merge`, `gh release create`
+for `0.3.5` and for `0.4.0`, and the `npm-publish` approval. The agent verified npm afterwards (the
+tarball for `0.3.5` returned 404 for a few minutes, then 200; `latest` lags a few minutes behind a
+green run — ask with `--prefer-online`).
+
+**Carried forward** (see `TODO.md`): BL-29 … BL-33, BF-8, OWNER-11. And one structural item done on
+the next branch: response shapes written out of the spec as `type` aliases (`workflow/types.ts`).
+
+---
+
 ## Session 0006 — The release, and the guard that broke the thing it was hardening (2026-09-05)
 
 **`0.3.0` is on npm.** Both pull requests merged, version set, release cut, published with
