@@ -5,7 +5,7 @@ import type {
 	IHttpRequestOptions,
 	JsonObject,
 } from 'n8n-workflow';
-import { NodeApiError, sleep } from 'n8n-workflow';
+import { NodeApiError, NodeOperationError, sleep } from 'n8n-workflow';
 import { isIdempotent, retryDelayMs } from './retry';
 
 export interface OneAiApiRequestOptions {
@@ -88,21 +88,79 @@ function withoutCredential(error: unknown): JsonObject {
 }
 
 /**
+ * The URL of an endpoint, refused when a path segment is `.` or `..`. `encodeURIComponent` leaves
+ * dots alone, so a value such as a table name of `..` would otherwise be folded away by URL
+ * resolution and the request would reach the parent endpoint: `DELETE …/tables/..` is
+ * `DELETE …/spaces/{id}`, which deletes the whole space.
+ */
+function requestUrl(this: IExecuteFunctions, baseUrl: string, endpoint: string): string {
+	const path = endpoint.split(/[?#]/, 1)[0];
+	const dotted = path
+		.split('/')
+		.some((segment) => ['.', '..'].includes(segment.replace(/%2e/gi, '.')));
+	if (dotted) {
+		throw new NodeOperationError(
+			this.getNode(),
+			`Not sent: the path ${path} has a segment of "." or "..", which would reach a different endpoint. Check the IDs and names that are part of it.`,
+		);
+	}
+	return `${baseUrl}${endpoint}`;
+}
+
+/**
  * The reason oneAI gave for an error status, from a body that was requested as raw bytes.
- * oneAI answers errors as JSON with a `message`; anything else is shown as short text.
+ * oneAI answers errors as JSON `{ status, errorMessage, code }`; anything else is shown as short
+ * text.
  */
 function reasonFromBody(body: unknown): string | undefined {
 	if (!(body instanceof ArrayBuffer) && !Buffer.isBuffer(body)) return undefined;
 	const text = Buffer.from(body as ArrayBuffer).toString('utf8').trim();
 	if (!text) return undefined;
 	try {
-		const parsed = JSON.parse(text) as { message?: unknown; error?: unknown };
-		const message = parsed.message ?? parsed.error;
+		const parsed = JSON.parse(text) as { errorMessage?: unknown; message?: unknown; error?: unknown };
+		const message = parsed.errorMessage ?? parsed.message ?? parsed.error;
 		if (typeof message === 'string') return message.slice(0, 300);
 	} catch {
 		// not JSON: fall through to the plain text
 	}
 	return text.slice(0, 300);
+}
+
+/**
+ * The reason oneAI gave for a refused request, wherever the HTTP client left it: the synthetic
+ * error of a raw download carries it as `reason`, a JSON request as the body of the response
+ * somewhere along the `cause` chain. oneAI answers `{ errorMessage, code }`.
+ */
+function serverReason(error: unknown): string | undefined {
+	const seen = new Set<unknown>();
+	let current = error;
+	while (typeof current === 'object' && current !== null && !seen.has(current)) {
+		seen.add(current);
+		const link = current as {
+			reason?: unknown;
+			response?: { data?: unknown; body?: unknown };
+			context?: { data?: unknown };
+			cause?: unknown;
+		};
+		if (typeof link.reason === 'string' && link.reason) return link.reason;
+		for (const body of [link.response?.data, link.response?.body, link.context?.data]) {
+			let parsed = body;
+			if (typeof parsed === 'string') {
+				try {
+					parsed = JSON.parse(parsed);
+				} catch {
+					continue;
+				}
+			}
+			if (typeof parsed === 'object' && parsed !== null) {
+				const { errorMessage, message } = parsed as { errorMessage?: unknown; message?: unknown };
+				const text = [errorMessage, message].find((v) => typeof v === 'string' && v);
+				if (typeof text === 'string') return text.slice(0, 500);
+			}
+		}
+		current = link.cause;
+	}
+	return undefined;
 }
 
 /**
@@ -144,13 +202,18 @@ async function send(
 		} catch (error) {
 			const delay = retryDelayMs({ error, retry, idempotent: retryable });
 			if (delay === undefined || this.getExecutionCancelSignal?.()?.aborted === true) {
-				// n8n words a 403 itself; oneAI's own reason goes beside it, where a person looks.
-				const reason = (error as { reason?: unknown }).reason;
-				throw new NodeApiError(
+				// n8n words a 4xx itself ("Your request is invalid…"); oneAI's own reason is what a
+				// person can act on, and with On Error → Continue only the message is emitted.
+				const reason = serverReason(error);
+				const failure = new NodeApiError(
 					this.getNode(),
 					withoutCredential(error),
-					typeof reason === 'string' && reason ? { description: reason } : {},
+					reason ? { message: reason } : {},
 				);
+				// A client error n8n-core has already wrapped is passed through by the constructor
+				// with its own wording, so the options above are not enough.
+				if (reason) failure.message = reason;
+				throw failure;
 			}
 			this.logger.warn(
 				`oneAI request ${requestOptions.method ?? 'GET'} ${requestOptions.url} failed transiently; retry ${retry} in ${delay} ms`,
@@ -170,7 +233,7 @@ export async function oneAiApiRequest(
 
 	const requestOptions: IHttpRequestOptions = {
 		method: options.method,
-		url: `${baseUrl}${options.endpoint}`,
+		url: requestUrl.call(this, baseUrl, options.endpoint),
 		headers: {
 			Accept: 'application/json',
 			'Content-Type': 'application/json',
@@ -203,7 +266,7 @@ export async function oneAiApiRequestRaw(
 
 	const requestOptions: IHttpRequestOptions = {
 		method: options.method,
-		url: `${baseUrl}${options.endpoint}`,
+		url: requestUrl.call(this, baseUrl, options.endpoint),
 		headers: {
 			'Content-Type': 'application/json',
 		},
@@ -295,7 +358,7 @@ export async function oneAiApiRequestBinary(
 
 	const requestOptions: IHttpRequestOptions = {
 		method: options.method,
-		url: `${baseUrl}${options.endpoint}`,
+		url: requestUrl.call(this, baseUrl, options.endpoint),
 		headers: {
 			'Content-Type': options.contentType ?? 'application/octet-stream',
 		},

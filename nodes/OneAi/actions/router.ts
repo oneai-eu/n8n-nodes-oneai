@@ -12,6 +12,9 @@ import * as datasetRow from './datasetRow';
 import * as project from './project';
 import * as reference from './reference';
 import * as space from './space';
+import * as app from './app';
+import * as workflow from './workflow';
+import * as workflowApproval from './workflowApproval';
 import { isOperationAllowed } from '../modes';
 
 /** n8n's own sentinel for the "Custom API Call" option it injects into resource/operation lists. */
@@ -225,6 +228,9 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 						case 'create':
 							responseData = await dataset.create.execute.call(this, i);
 							break;
+						case 'delete':
+							responseData = await dataset.delete.execute.call(this, i);
+							break;
 						case 'exportCsv':
 							responseData = await dataset.exportCsv.execute.call(this, i);
 							break;
@@ -418,6 +424,75 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 							break;
 						case 'uploadFile':
 							responseData = await space.uploadFile.execute.call(this, i);
+							break;
+						default:
+							throw new NodeOperationError(
+								this.getNode(),
+								`Unknown operation: ${operation}`,
+								{ itemIndex: i },
+							);
+					}
+					break;
+
+				case 'app':
+					switch (operation) {
+						case 'getBindings':
+							responseData = await app.getBindings.execute.call(this, i);
+							break;
+						case 'runQuery':
+							responseData = await app.runQuery.execute.call(this, i);
+							break;
+						case 'runWrite':
+							responseData = await app.runWrite.execute.call(this, i);
+							break;
+						default:
+							throw new NodeOperationError(
+								this.getNode(),
+								`Unknown operation: ${operation}`,
+								{ itemIndex: i },
+							);
+					}
+					break;
+
+				case 'workflow':
+					switch (operation) {
+						case 'cancelRun':
+							responseData = await workflow.cancelRun.execute.call(this, i);
+							break;
+						case 'getResult':
+							responseData = await workflow.getResult.execute.call(this, i);
+							break;
+						case 'getRun':
+							responseData = await workflow.getRun.execute.call(this, i);
+							break;
+						case 'list':
+							responseData = await workflow.list.execute.call(this, i);
+							break;
+						case 'listRuns':
+							responseData = await workflow.listRuns.execute.call(this, i);
+							break;
+						case 'run':
+							responseData = await workflow.run.execute.call(this, i);
+							break;
+						default:
+							throw new NodeOperationError(
+								this.getNode(),
+								`Unknown operation: ${operation}`,
+								{ itemIndex: i },
+							);
+					}
+					break;
+
+				case 'workflowApproval':
+					switch (operation) {
+						case 'answerInput':
+							responseData = await workflowApproval.answerInput.execute.call(this, i);
+							break;
+						case 'decide':
+							responseData = await workflowApproval.decide.execute.call(this, i);
+							break;
+						case 'list':
+							responseData = await workflowApproval.list.execute.call(this, i);
 							break;
 						default:
 							throw new NodeOperationError(

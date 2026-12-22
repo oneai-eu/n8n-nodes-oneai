@@ -75,6 +75,7 @@ export const description: INodeProperties[] = [
 					{ name: 'Bad Type', value: 'badType' },
 					{ name: 'Done', value: 'done' },
 					{ name: 'Error', value: 'error' },
+					{ name: 'No Content', value: 'noContent' },
 					{ name: 'Not Embedded', value: 'notEmbedded' },
 					{ name: 'Pattern Excluded', value: 'patternExcluded' },
 					{ name: 'Pending', value: 'pending' },

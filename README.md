@@ -28,7 +28,7 @@ Turning **Gateway Only** on hides the hub-only resources. A workflow built again
 
 ## Supported Resources & Operations
 
-**75 operations across 11 resources.** The tables below are derived from `nodes/OneAi/modes.ts`, the same file the node's **Resource** and **Operation** dropdowns are built from, and they follow the order the dropdown shows. Names and descriptions are the ones the dropdown shows, verbatim. Operations that exist as source files but are not dispatched are not listed here, because they ship to nobody.
+**87 working operations across 14 resources.** The dropdown lists one more, Update Schema, which oneAI removed and which only returns an error. The tables below are derived from `nodes/OneAi/modes.ts`, the same file the node's **Resource** and **Operation** dropdowns are built from, and they follow the order the dropdown shows. Names and descriptions are the ones the dropdown shows, verbatim. Operations that exist as source files but are not dispatched are not listed here, because they ship to nobody.
 
 ### AI (8 operations)
 
@@ -49,9 +49,23 @@ Inference through the oneAI Gateway: chat, images, speech, embeddings, transcrip
 - **Messages** — user-friendly role/content fields
 - **JSON** — full control for complex conversations, images, etc.
 
-**Create Response options:** Reasoning Effort, a time zone for timestamp formatting, and **Chat Association** — route the message through an existing oneAI chat so it carries that chat's context and history. With association off, oneAI creates a chat in your personal project for the call.
+**Create Response options:** Reasoning Effort (Low, Medium, High, Extra High, Max; oneAI ignores it for models that do not reason), a time zone for timestamp formatting, and **Chat Association** — route the message through an existing oneAI chat so it carries that chat's context and history. With association off, oneAI creates a chat in your personal project for the call.
 
 **Create Embedding** takes either a single text or a JSON array of texts, and offers an encoding format.
+
+### App (3 operations)
+
+Canvas apps are oneAI artifacts with named, owner-written SQL attached to them: **reads** (a `SELECT`) and **writes** (one or more statements run as a single transaction), both against the app's oneData dataset space. This is the only way to run a join, an aggregate or an upsert against oneData from n8n. The node never sends SQL: it sends the *name* and a JSON object of *parameters*, and oneAI runs what the app stored. Both fields take the app's space ID and the app's ID (**Artifact > List by Space** returns it).
+
+| Operation    | What it does                                                                                                                                      |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Get Bindings | The dataset space, every read (name, SQL, `maxRows`) and every write (name, statements, `public`). The app's HTML is not returned                  |
+| Run Query    | Runs one named read. Returns one item `{ rows, rowCount, truncated }`                                                                             |
+| Run Write    | Runs one named write. Returns `{ ok, changes, results, version }`                                                                                 |
+
+🔴 **Run Write executes the SQL the app's author stored under that name and changes data.** Nothing in this node can tell you what a name does: run **Get Bindings** first and read the statements. It runs as the key's user, so it can do no more than that user may. It is also reachable by an AI Agent that uses this node as a tool, in one hop, and no confirmation in this node stops a model that was fed hostile text.
+
+`truncated` is never hidden: a read returns at most 200 rows unless the app raised its `maxRows` (up to 10000), and says so in `truncated`. Values are not coerced: booleans come back as `0`/`1` and JSON as text. Parameter names starting with `oneai_` are filled in by oneAI; the node refuses to send them.
 
 ### Artifact (7 operations)
 
@@ -132,13 +146,14 @@ Content policies for the EU AI Act: the default patterns oneAI ships, plus your 
 | List        | List default and custom compliance patterns |
 | Set Enabled | Enable or disable a compliance pattern      |
 
-### Dataset (6 operations)
+### Dataset (7 operations)
 
 oneData tables inside a space: schema, CSV import and export. A dataset lives in a space whose provider is **oneData (Data Tables)**, which `Space > Create` can create.
 
 | Operation     | Description                                                                            |
 | ------------- | -------------------------------------------------------------------------------------- |
 | Create        | Create an empty dataset with a typed schema                                            |
+| Delete        | Permanently delete a dataset and all its rows. The table name is typed a second time   |
 | Export CSV    | Export a whole dataset as a CSV file                                                   |
 | Import CSV    | Bulk-append the rows of a CSV file to a dataset                                        |
 | List          | List the datasets in a space with their columns and row counts                         |
@@ -146,6 +161,8 @@ oneData tables inside a space: schema, CSV import and export. A dataset lives in
 | Update Schema | Removed by oneAI: running this returns an error                                        |
 
 **List Spaces** exists so a workflow can discover its datasets instead of carrying a space ID pasted in by hand. It lists only the spaces whose provider is oneData — the provider is pinned by the operation, not offered as a parameter, because an author who wants the other providers wants `Space > List` — and every item carries a top-level `spaceId`. That is exactly the input `Dataset > List` takes, so `List Spaces → List → Dataset Row > Append` composes with no glue node between the steps: n8n's own item loop fans the middle step out over every space.
+
+🔴 **Delete is irreversible and removes every row.** **Table Name (Confirm)** is required and must equal **Table Name** exactly: otherwise the operation fails before any request is sent, so an expression that resolved to the wrong table deletes nothing. The output carries `rowCount`, the rows the table held. It is reachable by an AI Agent that uses this node as a tool.
 
 Column types are DuckDB types: `BIGINT`, `BOOLEAN`, `DATE`, `DOUBLE`, `JSON`, `TIME`, `TIMESTAMP`, `TIMESTAMPTZ`, `UUID`, `VARCHAR`.
 
@@ -230,9 +247,50 @@ Hub spaces and the files in them. A space is backed by a storage provider, and t
 
 **List Folder** lists one folder's direct children — files and subfolders — rather than every path in the space, which is what makes a tree walk with a Loop Over Items node possible. Folder rows carry `hasSubfolders` and `fileCount`, so a walk knows where to descend without fetching the level first, and every row carries the space's `orgPagesExhausted` flag: when it is true the organization is out of its monthly page allowance and files awaiting vision extraction are queued rather than processed.
 
-**Providers** — the twenty values `Create` offers and `List` filters on: oneAI Storage, oneData (Data Tables), Project, ClickUp, Dynamics Sales, Fireflies, Forgejo, GitHub, Google Drive, HTTP API, HubSpot, Lexoffice, MCP, N8N, OneDrive or SharePoint, OneGlue, Outlook, Plytix, SMB Share, Weclapp.
+**List's Provider filter** is loaded from `GET /api/spaces/providers`, so it offers the providers you actually hold spaces for (a provider this node does not know yet appears under its raw name). **Provider (Typed)** accepts any other provider name and wins over the list; values saved by earlier versions still work.
+
+**Providers** — the twenty values `Create` offers: oneAI Storage, oneData (Data Tables), Project, ClickUp, Dynamics Sales, Fireflies, Forgejo, GitHub, Google Drive, HTTP API, HubSpot, Lexoffice, MCP, N8N, OneDrive or SharePoint, OneGlue, Outlook, Plytix, SMB Share, Weclapp.
 
 Providers that authenticate through OAuth additionally need an authorization code and a signed state, both issued by oneAI outside n8n. Providers this node does not model as individual fields can be configured through the **Provider Options (JSON)** field.
+
+### Workflow (6 operations)
+
+Runs oneAI's multi-step agent workflows as one step of an n8n workflow. The **Workflow** field is a list of *your own* workflows (oneAI shows a workflow only to the person who created it; the ID of somebody else's is answered with "not found"), or any ID through an expression. oneAI allows 3 open runs per workflow and 10 across all of your workflows; a start beyond that is refused with a 409 and its reason.
+
+| Operation | What it does |
+|---|---|
+| Run | Starts a run (`input` up to 4000 characters, longer text is refused before any request). Returns `{ runId, workflowId }`, or with **Wait For Completion** the finished run |
+| Get Run | Status, steps and cost of one run. The canvas (`graph`) is dropped unless **Include Canvas** is on |
+| Get Result | `result` (the answer of the last finished agent step; `null` if no agent step answered), `file` (the file of a Create File step, which feeds `Space > Download File`), `status`, `finishedAt`, `costMicro` |
+| List | Your own workflows, filterable by status, search and tag IDs. `graph` is dropped by default |
+| List Runs | The recent runs of one workflow |
+| Cancel Run | Stops a running run |
+
+**Wait For Completion** polls until the run is finished **or is waiting for a person** (an approval or input step would otherwise hang until the timeout), with a **Timeout** (default 300 s) and a **Poll Interval** (default 5 s). A timeout is not an error: the run goes on in oneAI and the output carries its current status and `timedOut: true`.
+
+Things to plan for: every run costs money (`costMicro`); a workflow allows **three runs at once** and a fourth is answered with an error, so use Batching or a Wait node when looping over many items; oneAI keeps only the **20 newest finished runs** per workflow, so read the result while waiting rather than storing the run ID for later. `Get Result` is derived by this node, not stated by the API: it is the answer of the last finished **agent** step. The text of an If, approval, input or finish step is not an answer and is ignored. For a workflow whose last agent step only reports what it did (for example "email sent"), read `steps` with `Get Run` instead. On timeout the output has `timedOut: true`; if the n8n execution was stopped while waiting it has `executionCancelled: true` instead. That field is about the n8n execution only: a run cancelled in oneAI (for example with Cancel Run) shows `status: "cancelled"` and `executionCancelled: false`.
+
+🔴 **Trust warning — the `input` is trusted input.** A run started with an API key is treated as input from the key's owner, exactly as if they had typed it. oneAI withholds nothing and every tool the workflow has (web, browser, MCP, API, workspace, memory) stays available. If you pipe a webhook body, an email or a form field into **Input**, a stranger can steer that workflow. This node cannot detect where the text came from. For third-party data, use the workflow's inbound webhook through n8n's HTTP Request node. **Run** and **Cancel Run** are also reachable by an AI Agent that uses this node as a tool.
+
+### Workflow Approval (3 operations)
+
+Workflow steps that wait for a person, so that the question can be routed to Slack, email or a form and the answer sent back.
+
+| Operation | What it does |
+|---|---|
+| List | The steps waiting right now (`workflowId`, `runId`, `nodeId`, `kind` of `approval` or `input`, `message`, `questions`, `waitingSince`) |
+| Decide | Approves or rejects an approval step. **Decision defaults to Reject** |
+| Answer Input | Answers an input step: one answer per question (1 to 5, each up to 4000 characters), in order |
+
+🔴 **Decide lets the workflow carry out what it guards** (sending an email, writing a file), and it is reachable by an AI Agent tool. Never let a model that has read `message`, `review` or `then` decide on its own: those can contain text taken from third-party content. The same trust warning as for **Run** applies to **Answer Input**.
+
+**Building an approval flow.** There is no trigger, because oneAI cannot call n8n; the queue is polled instead:
+
+1. **Schedule Trigger** (for example every minute).
+2. **oneAI > Workflow Approval > List**, Return All.
+3. **Remove Duplicates** with the operation **Remove Items Processed in Previous Executions** and the value `{{ $json.runId }}-{{ $json.nodeId }}`, so each waiting step is handled once. The default operation of that node only removes duplicates *within one execution*, and the queue is not an event stream: a step stays in it until it is decided, so every tick of the schedule would ask about it again.
+4. Send the question to a person (Slack, Email, Form) and wait for the answer.
+5. **oneAI > Workflow Approval > Decide** or **Answer Input**, with `workflowId`, `runId` and `nodeId` from step 2. An error that the step is no longer waiting means somebody else decided first.
 
 🔴 **Two things about `Space > Create` are worth knowing before you automate it.** Its **Authorization Code**, **State** and **Provider Options (JSON)** fields are *node parameters*, not credentials: n8n masks the first two in the editor but stores all three in the workflow definition in clear text, and snapshots them into every execution record. A single-use OAuth code is a fair thing to put there; a long-lived provider key is not. And the operation's response carries `webhookUrl`, which embeds a routing token that oneAI's own wizard shows only once — it is a secret that will otherwise sit in the execution log for as long as the log is kept. Route it into a store rather than leaving it in the output.
 
@@ -367,6 +425,8 @@ The node declares `typeVersion: 1`, which is what every workflow that uses it st
 Operations added in a release are additive and safe. Where a release has had to remove or change an operation — because the oneAI endpoint behind it no longer exists — it is named in that release's notes.
 
 **Failed requests and your credential.** When an HTTP request fails, the node strips the credential out of the underlying error before turning it into an n8n error, so a failed execution of this node does not carry your API key in its saved record. n8n 1.102.0 and later (which ship `n8n-workflow` 1.99.0 and later) also suppress it themselves. On n8n 1.101.0 and earlier the node's scrub is the only protection, and it has not been verified on a running instance that old, so upgrade if you can. This covers *this* node only: on an n8n older than 1.102.0, treat a failed execution of any other credentialed node as containing that node's credential.
+
+**Error messages.** When oneAI refuses a request, the error's message is oneAI's own reason (for example "This workflow already has 3 runs in progress. Wait for one to finish, or cancel one.") instead of n8n's generic wording for the status code. With **On Error → Continue**, the same text is what the node emits as `error`.
 
 ## Development
 

@@ -22,7 +22,8 @@ type SpaceFolderEntry = {
 		| 'badType'
 		| 'tooLarge'
 		| 'done'
-		| 'patternExcluded';
+		| 'patternExcluded'
+		| 'noContent';
 	embeddingError?: string | null;
 	modifiedAt?: string;
 	fileCount?: number;
