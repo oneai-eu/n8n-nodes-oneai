@@ -13,6 +13,7 @@ import * as project from './project';
 import * as reference from './reference';
 import * as space from './space';
 import * as app from './app';
+import * as usage from './usage';
 import * as workflow from './workflow';
 import * as workflowApproval from './workflowApproval';
 import { isOperationAllowed } from '../modes';
@@ -161,8 +162,14 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 						case 'create':
 							responseData = await chat.create.execute.call(this, i);
 							break;
+						case 'decideToolCall':
+							responseData = await chat.decideToolCall.execute.call(this, i);
+							break;
 						case 'delete':
 							responseData = await chat.delete.execute.call(this, i);
+							break;
+						case 'getTurn':
+							responseData = await chat.getTurn.execute.call(this, i);
 							break;
 						case 'export':
 							responseData = await chat.export.execute.call(this, i);
@@ -454,6 +461,20 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 					}
 					break;
 
+				case 'usage':
+					switch (operation) {
+						case 'get':
+							responseData = await usage.get.execute.call(this, i);
+							break;
+						default:
+							throw new NodeOperationError(
+								this.getNode(),
+								`Unknown operation: ${operation}`,
+								{ itemIndex: i },
+							);
+					}
+					break;
+
 				case 'workflow':
 					switch (operation) {
 						case 'cancelRun':
@@ -461,6 +482,18 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 							break;
 						case 'getResult':
 							responseData = await workflow.getResult.execute.call(this, i);
+							break;
+						case 'get':
+							responseData = await workflow.get.execute.call(this, i);
+							break;
+						case 'getSpending':
+							responseData = await workflow.getSpending.execute.call(this, i);
+							break;
+						case 'setActive':
+							responseData = await workflow.setActive.execute.call(this, i);
+							break;
+						case 'setSpending':
+							responseData = await workflow.setSpending.execute.call(this, i);
 							break;
 						case 'getRun':
 							responseData = await workflow.getRun.execute.call(this, i);
@@ -512,7 +545,17 @@ export async function router(this: IExecuteFunctions): Promise<INodeExecutionDat
 			returnData.push(...responseData);
 		} catch (error) {
 			if (this.continueOnFail()) {
-				returnData.push({ json: { error: (error as Error).message }, pairedItem: { item: i } });
+				// `httpCode` is what a workflow author branches on after "continue on fail" (a 404 is
+				// not a 409 is not a 429), and the message alone does not carry it. Only an HTTP
+				// failure has one; a validation error keeps the bare message it always had.
+				const httpCode = (error as { httpCode?: unknown }).httpCode;
+				returnData.push({
+					json: {
+						error: (error as Error).message,
+						...(httpCode !== undefined && httpCode !== null ? { httpCode: String(httpCode) } : {}),
+					},
+					pairedItem: { item: i },
+				});
 				continue;
 			}
 			throw new NodeApiError(this.getNode(), error as JsonObject);

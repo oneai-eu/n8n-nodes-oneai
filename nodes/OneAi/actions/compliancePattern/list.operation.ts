@@ -6,6 +6,9 @@ import type {
 } from 'n8n-workflow';
 import { oneAiApiRequest, oneAiApiRequestAllItems } from '../../transport';
 
+/** The most patterns one page may hold (spec: "maximum is 100"). */
+const PATTERN_PAGE_MAX = 100;
+
 export const description: INodeProperties[] = [
 	{
 		displayName: 'Return All',
@@ -106,16 +109,24 @@ export async function execute(
 	}
 
 	const limit = this.getNodeParameter('limit', index) as number;
-	qs.pageSize = limit;
-	qs.page = 0;
 
-	const response = await oneAiApiRequest.call(this, {
-		method: 'GET',
-		endpoint: '/api/compliance/pattern',
-		qs,
-	});
+	// The spec allows a page size of at most 100, written in prose rather than as a schema
+	// `maximum` (the same shape as the audit-log cap that under-delivered in 0.2.0). A Limit above
+	// it is therefore kept by paging, with one page size throughout: the offset is page * pageSize.
+	const pageSize = Math.min(limit, PATTERN_PAGE_MAX);
+	const patterns: IDataObject[] = [];
+	for (let page = 0; patterns.length < limit; page++) {
+		const response = await oneAiApiRequest.call(this, {
+			method: 'GET',
+			endpoint: '/api/compliance/pattern',
+			qs: { ...qs, pageSize, page },
+		});
+		patterns.push(...((response.patterns as IDataObject[]) ?? []));
+		const pagination = response.pagination as { hasNextPage?: boolean } | undefined;
+		if (pagination?.hasNextPage !== true) break;
+	}
+	patterns.length = Math.min(patterns.length, limit);
 
-	const patterns = (response.patterns as IDataObject[]) || [];
 	return this.helpers.returnJsonArray(patterns).map((item) => ({
 		...item,
 		pairedItem: { item: index },

@@ -73,7 +73,12 @@ export type WorkflowRun = {
 	triggerNodeId: string | null;
 	input: string | null;
 	inputRestriction?: {
-		inputOrigin: 'public_form' | 'external_mail' | 'external_webhook' | 'external_connector';
+		inputOrigin:
+			| 'public_form'
+			| 'external_mail'
+			| 'external_webhook'
+			| 'external_connector'
+			| 'external_meeting';
 		withheld: string[];
 		contentTrustOptIn: boolean;
 	};
@@ -116,6 +121,32 @@ export type Workflow = {
 	updatedAt: string;
 	versionId: string | null;
 	tags: WorkflowTag[];
+};
+
+/** A spending limit; `null` where it appears is "no limit". Amounts are micro-cents (1 EUR = 100,000,000). */
+export type SpendLimit = {
+	maxCostMicro: number;
+	/** Percent over `maxCostMicro` before a run is stopped; `null` stops it at the limit. */
+	overspendPercent: number | null;
+};
+
+/** `GET` and `PUT /api/workflows/{workflowId}/spending`. */
+export type WorkflowSpending = {
+	workflow: {
+		limit: SpendLimit | null;
+		/** The median cost of the latest succeeded runs; `null` below three of them. */
+		medianCostMicro: number | null;
+		succeededRuns: number;
+	};
+	agents: Array<{
+		agentId: string;
+		name: string;
+		/** Whether the caller created the agent: only its creator may set its limit. */
+		editable: boolean;
+		limit: SpendLimit | null;
+		medianCostMicro: number | null;
+		succeededRuns: number;
+	}>;
 };
 
 /** A row of `GET /api/workflows/approvals`: a step waiting for a person. */

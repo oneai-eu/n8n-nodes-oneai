@@ -280,10 +280,14 @@ Each cost a live request to discover; add to this list rather than rediscovering
   scheduled poll — each log is read once — but the spec's own wording says "at or after".
 - **`thumbnail: true` is a no-op on chat blobs** on the devtest build: the full and thumbnail
   responses came back byte-identical, confirmed by calling the API directly without the node.
-- 🔴 **`POST /api/audit/logs/export` returns HTTP 500 for every caller** — `column reference
-  "org_id" is ambiguous`. The export query joins `users` while the shared filter builder emits an
-  unqualified predicate. Reported as `TODO.md` BF-4; it is a platform defect, not ours, and our
-  operation ships against it deliberately.
+- **`POST /api/audit/logs/export` returned HTTP 500 for every caller until 2026-10-04** — `column
+  reference "org_id" is ambiguous`: the export query joins `users` while the shared filter builder
+  emitted an unqualified predicate (`TODO.md` BF-4). 🔴 **That is fixed in oneAI:** commit
+  `961a23934d` ("the audit log export works again") is an ancestor of the production tag
+  `v2026.12.13` (checked 2026-12-23 with `git merge-base --is-ancestor`). What nobody has done since
+  is run `auditLog:export` against a real oneAI, so its archive is still unproven end to end; the
+  September 500 is history, not the current state. Do not repeat "export returns 500" without
+  measuring.
 
 Found while taking the node to 0.3.5 and 0.4.0 (2026-12), each against a live oneAI, none of them
 visible to any checker:
@@ -318,11 +322,30 @@ visible to any checker:
 - **A request the node sends and oneAI refuses for a reason is only useful if the reason survives.**
   Three separate paths lost it before 0.4.0: raw downloads, a JSON 4xx, and a polling failure.
 
+Found while taking the node to 0.5.0 (2026-12-23), from the spec and oneAI's source — **not yet
+confirmed against a running oneAI**, which is why they are listed separately:
+
+- 🔴 **A chat turn that needs a tool call confirmed is silently refused.** `POST /api/chats/{id}/http`
+  defaults to `confirmation: auto_deny`: the call is dropped and the answer goes on without it, with
+  nothing in the response to say so. Only `park` stops the turn (`status: waiting_confirmation`,
+  `pendingConfirmations`), to be decided via `POST …/confirm` within 24 hours. Before 0.5.0 the node
+  could not ask for `park`, so every workflow that used a confirmable tool got the silent refusal.
+- **`PUT /api/workflows/{id}/spending` takes the workflow's limit and a list of agents, and "an agent
+  left out keeps its own".** The node sends `agents: []` and so can never overwrite an agent limit
+  that belongs to somebody else (the platform refuses that with 403 anyway). Amounts are
+  micro-cents, 100,000,000 to the euro, at most 10,000,000,000,000; `null` is "no limit".
+- **`GET /api/stats/usage` keys its answer by day, model and member**, not as rows. The node's
+  Split Into Items turns those into rows; the member breakdown is admin-only.
+- **A platform-side "the ID is not yours" is "not found".** Workflows another user created answer
+  404 on every operation, including the new ones.
+
 ### Two structural facts that close doors, so nobody re-opens them
 
-- 🔴 **A webhook-based trigger node is impossible.** All twelve `api/webhooks` endpoints are
-  *receivers* — every `summary` begins with "Receive" — the OpenAPI 3.1 top-level `webhooks` object
-  is absent, and **0 of 406 operations carry a `callbacks` object**. Nothing registers a URL for
+- 🔴 **A webhook-based trigger node is impossible.** The only `api/webhooks` path in the spec
+  (2026-12-23: `POST /api/webhooks/{provider}`, one operation — earlier counts of eleven and twelve
+  were wrong or came from a spec that no longer has them) is a *receiver*, "Receive change
+  notifications for a sandboxed connector"; the OpenAPI 3.1 top-level `webhooks` object is absent,
+  and **0 of 537 operations carry a `callbacks` object** (measured, prod snapshot). Nothing registers a URL for
   oneAI to call, so n8n's `webhookMethods` shape has nothing to attach to. A **polling** trigger
   stays possible; `GET /api/audit/logs` is the only pollable event with a server-side cursor.
 - 🔴 **`usableAsTool` cannot hide an operation from the tool variant.**
@@ -452,7 +475,7 @@ checker that silently stops running is worth less than none.
 ### 🔴 `@n8n/scan-community-package` — what it is, and three things that are not obvious
 
 🔴 **Current state, 2026-12-22 (0.4.0, re-measured with the reproduction command below):** exactly
-one error remains, `@n8n/community-nodes/require-continue-on-fail` at `v1/OneAiV1.ts:203` (the router
+one error remains, `@n8n/community-nodes/require-continue-on-fail` at `v1/OneAiV1.ts` (line 203 in 0.4.0, 220 in 0.5.0: it moves with the file) (the router
 handles `continueOnFail` per item; the rule cannot see it). The `node-param-default-missing` finding
 below no longer appears. 🔴 **The published scanner was run against 0.4.0 on 2026-12-23 and PASSED:**
 provenance check, source fetched from `github.com/oneai-eu/n8n-nodes-oneai@44ea9fc`, package

@@ -29,6 +29,22 @@ export const description: INodeProperties[] = [
 				default: '',
 				description: 'Limit results to a specific space',
 			},
+			{
+				displayName: 'Limit',
+				name: 'limit',
+				type: 'number',
+				typeOptions: { minValue: 1 },
+				default: 50,
+				description: 'Max number of results to return',
+			},
+			{
+				displayName: 'Offset',
+				name: 'offset',
+				type: 'number',
+				typeOptions: { minValue: 0 },
+				default: 0,
+				description: 'Number of results to skip, to read the next page',
+			},
 		],
 	},
 ];
@@ -40,11 +56,15 @@ export async function execute(
 	const options = this.getNodeParameter('options', index) as {
 		search?: string;
 		spaceId?: string;
+		limit?: number;
+		offset?: number;
 	};
 
 	const qs: {
 		search?: string;
 		spaceId?: string;
+		limit?: number;
+		offset?: number;
 	} = {};
 
 	if (options.search) {
@@ -52,6 +72,12 @@ export async function execute(
 	}
 	if (options.spaceId) {
 		qs.spaceId = options.spaceId;
+	}
+	if (options.limit !== undefined) {
+		qs.limit = options.limit;
+	}
+	if (options.offset !== undefined) {
+		qs.offset = options.offset;
 	}
 
 	const response = await oneAiApiRequest.call(this, {

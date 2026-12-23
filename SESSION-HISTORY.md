@@ -10,6 +10,34 @@
 
 ---
 
+## Session 0008 — 0.5.0: what three analyses found, and what the owner chose (2026-12-23)
+
+**What happened.** After 0.4.0 and the typed shapes (PR #26) and the scanner result (PR #27) were on
+`main`, three read-only agents analysed the node and the oneAI source: the spec delta from the
+production tag to the newest staging tag, the platform capabilities worth a workflow author, and the
+node itself against n8n's own nodes. The owner chose the scope: the fixes, tool-call approvals,
+workflow control and usage. Built on `feat/0.5.0`, not released.
+
+- **Decisions.** Tool-call approvals ship with `Decide Tool Call` although a model could approve its
+  own calls (n8n cannot hide an operation from the tool variant); the README and the action string say
+  so, as for `Workflow Approval > Decide`. `Set Spending` sends `agents: []`, because oneAI keeps the
+  agents left out, so the node can never replace an agent limit that is not the caller's. Usage gets a
+  resource of its own so that it is findable in the panel.
+- **Measured instead of believed.** Four claims of the agents were checked before they were acted on:
+  the audit-export fix is an ancestor of the production tag (so "export returns 500" in CLAUDE.md and
+  the README was stale), the spec has one `api/webhooks` path, `confirmation` defaults to `auto_deny`
+  and the node never sent it, and the spending endpoint keeps unnamed agents. All four held.
+- **A check was tested.** The test for "asks who you are once per run" was run against the code with
+  the cache line removed, and failed; the line was put back. (An attempt to do that on `dist/` was
+  refused by a hook, correctly: generated output is not edited.)
+- **What nobody checked.** Nothing was run against a live oneAI; production was not touched (the owner
+  was asked and had not answered). BL-34 is that list. The agents' remaining claims (the chat-model
+  sub-node, the typeVersion 2 pickers, the cost of the test gaps) are in
+  `docs/ANALYSIS-2026-12-23-*.md`, untracked, and were not re-measured here.
+- **Hygiene.** One agent wrote the harness's environment (a messaging token, no oneAI key) into a task
+  output file by mistake; it was deleted unread, and the owner was told to rotate the token if they
+  want to be sure.
+
 ## Session 0007 — 0.3.5 and 0.4.0: catching up with a platform that moved (2026-12-20 → 2026-12-22)
 
 🔴 **A gap first.** Releases `0.3.1` – `0.3.4` (Sept–Dec: chat message and project-favorite fixes,
