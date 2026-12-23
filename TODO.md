@@ -24,19 +24,22 @@ response shapes (below). Everything under the 2026-09-05 frontier that follows i
 **Frontier (2026-12-23): `0.5.0` is prepared on `feat/0.5.0`, not released.** The owner chose its
 scope after three read-only analyses (`docs/ANALYSIS-2026-12-23-*.md`, untracked): the quality fixes,
 tool-call approvals, workflow control and usage. 94 working operations across 15 resources (up from 87
-and 14), 130 tests. **Not run against any live oneAI** — the unit tests drive the operations through
-the real transport against a recording stand-in; every request shape passes the drift check on the
-production spec. Live-verify (BL-34) before or right after the release. The typed shapes of 0.4.1 are
+and 14), 132 tests. **Live-checked on production on 2026-12-23** (own n8n container, owner's key,
+only `zz-n8n-050-…` objects, nothing left behind): Usage, Set/Get Spending, Get/Set Active (false only),
+Create Response with Delete Chat and `park`, Get Turn, Decide Tool Call with a bogus call id, the
+reference lists and Compliance List. **Not reached:** a real parked turn decided by a person, Set Active
+on, other users' workflows, Compliance paging past 100, `auditLog:export`. The typed shapes of 0.4.1 are
 on `main` (PR #26) and ride along in 0.5.0.
 
 **Open after 0.5.0:**
 
-- **BL-34 · Live-verify the 0.5.0 operations.** On devtest (a throwaway member, `zz-n8n-…` objects, no
-  LLM steps except one parked turn if the budget allows): park a turn and decide it (needs a
-  confirmable tool in the project), Set Active on a throwaway workflow with and without a trigger,
-  Set Spending then Get Spending (do `maxCostMicro` and `overspendPercent` come back as sent?), Usage
-  for one day, Create Response with Delete Chat After the Answer, and `auditLog:export` against the
-  fixed platform (README now says it is unproven since the fix). Production only on the owner's yes.
+- **BL-34 · Finish the live check of 0.5.0.** Most of it ran on production on 2026-12-23 (see the
+  Frontier). Still open, best on devtest with a throwaway member: park a turn and decide it (needs a
+  confirmable tool in the project), Set Active on with a trigger, Compliance List past 100 patterns
+  (production has 23), and `auditLog:export` against the fixed platform (README says it is unproven
+  since the fix). Found and fixed on the way: the platform keys a usage day with JavaScript Date text
+  (the node now emits `2026-12-21`), and omits the member breakdown for a non-admin (the node now fails
+  with a clear message instead of returning no items). Production only on the owner's yes.
 - **BL-35 · A test harness that drives every operation through `router()`.** The 94 tests of 0.4.x
   load 12 of 88 operation files; `datasetRow` and the CSV builder have none. 0.5.0 added tests for
   what it touched, not for what it did not.

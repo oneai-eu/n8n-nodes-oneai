@@ -58,7 +58,7 @@ export const description: INodeProperties[] = [
 					{
 						name: 'Member and Model',
 						value: 'member',
-						description: 'One item per member and model. Only an admin sees the members.',
+						description: 'One item per member and model. Only an admin gets the members; for anyone else this fails.',
 					},
 					{
 						name: 'Model',
@@ -96,11 +96,28 @@ function toIso(this: IExecuteFunctions, name: string, value: unknown, index: num
 	return date.toISOString();
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/**
+ * oneAI keys a day with the text of a JavaScript Date ("Mon Dec 21 2026 00:00:00 GMT+0000 (...)").
+ * Turn it into "2026-12-21" from the calendar date the text itself names, so the server's time
+ * zone cannot move the day. A key in any other shape is passed on unchanged.
+ */
+export function isoDay(key: string): string {
+	const m = /^[A-Za-z]{3} ([A-Za-z]{3}) (\d{2}) (\d{4})\b/.exec(key);
+	const month = m ? MONTHS.indexOf(m[1]) : -1;
+	if (!m || month < 0) {
+		return key;
+	}
+	return `${m[3]}-${String(month + 1).padStart(2, '0')}-${m[2]}`;
+}
+
 /** The rows of one split. Exported for the tests: this is the part that can be wrong silently. */
 export function splitUsage(usage: UsageResponse, split: string): IDataObject[] {
 	const rows: IDataObject[] = [];
 	if (split === 'day') {
-		for (const [date, day] of Object.entries(usage.ai?.byDay ?? {})) {
+		for (const [key, day] of Object.entries(usage.ai?.byDay ?? {})) {
+			const date = isoDay(key);
 			for (const [model, stats] of Object.entries(day.byModel ?? {})) {
 				rows.push({ date, model, ...stats });
 			}
@@ -147,6 +164,14 @@ export async function execute(
 	})) as unknown as UsageResponse;
 
 	const split = options.split ?? 'whole';
+	if (split === 'member' && usage.ai?.byMember === undefined) {
+		// Not "no usage": oneAI leaves the member breakdown out for anyone who is not an admin.
+		throw new NodeOperationError(
+			this.getNode(),
+			'oneAI returned no member breakdown. Only an organization admin gets one.',
+			{ itemIndex: index },
+		);
+	}
 	if (split === 'whole') {
 		return [{ json: { startDate, endDate, ...usage }, pairedItem: { item: index } }];
 	}

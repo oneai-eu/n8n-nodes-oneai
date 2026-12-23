@@ -287,9 +287,30 @@ describe('Usage', () => {
 		assert.deepEqual(m[0], { userId: 'u1', email: 'x@y.z', kind: 'user', model: 'a', requests: 3, tokens: 13, cost: 0.7 });
 	});
 
-	it('an empty period, or a non-admin without members, gives no rows rather than an error', () => {
-		assert.deepEqual(usage.splitUsage({ ai: { byDay: {}, byModel: {} } }, 'member'), []);
+	it('an empty period gives no rows rather than an error', () => {
+		assert.deepEqual(usage.splitUsage({ ai: { byDay: {}, byModel: {}, byMember: {} } }, 'member'), []);
 		assert.deepEqual(usage.splitUsage({}, 'day'), []);
+	});
+
+	it('a member split without a member breakdown (a non-admin) fails instead of looking like no usage', async () => {
+		const noMembers = { ...response, ai: { byDay: {}, byModel: {} } };
+		const ctx = context({ startDate: '2026-12-01', endDate: '2026-12-02', options: { split: 'member' } }, () => noMembers);
+		await assert.rejects(() => usage.execute.call(ctx, 0), /member breakdown/);
+		const admin = context({ startDate: '2026-12-01', endDate: '2026-12-02', options: { split: 'member' } }, () => ({
+			...noMembers,
+			ai: { ...noMembers.ai, byMember: {} },
+		}));
+		assert.deepEqual(await usage.execute.call(admin, 0), []);
+	});
+
+	it('turns the platform\'s Date text for a day into an ISO date, whatever its time zone', () => {
+		assert.equal(usage.isoDay('Mon Dec 21 2026 00:00:00 GMT+0000 (Coordinated Universal Time)'), '2026-12-21');
+		assert.equal(usage.isoDay('Tue Jan 05 2027 00:00:00 GMT+0200 (Central European Summer Time)'), '2027-01-05');
+		assert.equal(usage.isoDay('2026-12-01'), '2026-12-01');
+		assert.equal(usage.isoDay('something else'), 'something else');
+		const text = 'Mon Dec 21 2026 00:00:00 GMT+0000 (Coordinated Universal Time)';
+		const rows = usage.splitUsage({ ai: { byDay: { [text]: { byModel: { a: { requests: 1, tokens: 2, cost: 3 } } } }, byModel: {} } }, 'day');
+		assert.equal(rows[0].date, '2026-12-21');
 	});
 
 	it('asks for the period in ISO UTC and returns one item for the whole response by default', async () => {

@@ -265,7 +265,7 @@ Providers that authenticate through OAuth additionally need an authorization cod
 
 ### Usage (1 operation)
 
-What the AI cost, for FinOps: **Get** takes a **Start Date** and **End Date** and returns the usage and cost by day, model and, for an organization admin, member, plus storage. By default it is one item with everything oneAI returned; **Split Into Items** turns it into one item per day and model, per model, or per member and model, which a spreadsheet or database node can take as it is. A date without a time zone is read in the time zone of the n8n server. A period with no usage gives no items, not an error.
+What the AI cost, for FinOps: **Get** takes a **Start Date** and **End Date** and returns the usage and cost by day, model and, for an organization admin, member, plus storage. By default it is one item with everything oneAI returned; **Split Into Items** turns it into one item per day and model, per model, or per member and model, which a spreadsheet or database node can take as it is. The day of a per-day item is an ISO date (`2026-12-21`). A date without a time zone is read in the time zone of the n8n server. A period with no usage gives no items, not an error; the member split, though, fails for anyone who is not an organization admin, because oneAI leaves the members out for them.
 
 ### Workflow (10 operations)
 

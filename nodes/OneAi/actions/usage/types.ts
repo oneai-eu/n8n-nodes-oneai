@@ -15,7 +15,7 @@ export type UsageModel = {
 	cachedCost: number;
 	outputCost: number;
 	cost: number;
-	audioSeconds?: number;
+	audioSeconds: number;
 };
 
 export type UsageResponse = {
