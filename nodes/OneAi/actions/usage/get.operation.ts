@@ -25,7 +25,7 @@ export const description: INodeProperties[] = [
 		required: true,
 		default: '',
 		description:
-			'The first moment of the period. A date without a time zone is read in the time zone of the n8n server.',
+			'The first moment of the period. A date alone (2026-12-21) is read as midnight UTC; a date and time without a time zone is read in the time zone of the n8n server.',
 		displayOptions: { show: { resource: ['usage'], operation: ['get'] } },
 	},
 	{

@@ -39,7 +39,7 @@ export const description: INodeProperties[] = [
 				displayName: 'Limit',
 				name: 'limit',
 				type: 'number',
-				typeOptions: { minValue: 1 },
+				typeOptions: { minValue: 1, maxValue: 100 },
 				default: 50,
 				description: 'Max number of results to return',
 			},

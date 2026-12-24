@@ -121,9 +121,11 @@ export async function execute(
 			endpoint: '/api/compliance/pattern',
 			qs: { ...qs, pageSize, page },
 		});
-		patterns.push(...((response.patterns as IDataObject[]) ?? []));
+		const received = (response.patterns as IDataObject[]) ?? [];
+		patterns.push(...received);
 		const pagination = response.pagination as { hasNextPage?: boolean } | undefined;
-		if (pagination?.hasNextPage !== true) break;
+		// An empty page ends the loop whatever `hasNextPage` says: it could never advance.
+		if (pagination?.hasNextPage !== true || received.length === 0) break;
 	}
 	patterns.length = Math.min(patterns.length, limit);
 

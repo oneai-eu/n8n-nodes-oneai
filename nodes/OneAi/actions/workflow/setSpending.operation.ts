@@ -61,7 +61,7 @@ export const description: INodeProperties[] = [
 				displayName: 'Overspend Percent',
 				name: 'overspendPercent',
 				type: 'number',
-				typeOptions: { minValue: 1, maxValue: 100 },
+				typeOptions: { minValue: 1, maxValue: 100, numberPrecision: 0 },
 				default: 10,
 				description:
 					'How many percent over the limit a run may go before it is stopped. Without it a run stops at the limit.',
@@ -96,7 +96,16 @@ export async function execute(
 			);
 		}
 		const options = this.getNodeParameter('options', index, {}) as { overspendPercent?: number };
-		limit = { maxCostMicro, overspendPercent: options.overspendPercent ?? null };
+		const percent = options.overspendPercent;
+		// The editor limits this field, an expression does not: oneAI wants a whole 1 to 100.
+		if (percent !== undefined && (!Number.isInteger(percent) || percent < 1 || percent > 100)) {
+			throw new NodeOperationError(
+				this.getNode(),
+				'"Overspend Percent" must be a whole number from 1 to 100.',
+				{ itemIndex: index },
+			);
+		}
+		limit = { maxCostMicro, overspendPercent: percent ?? null };
 	}
 
 	const spending = (await oneAiApiRequest.call(this, {

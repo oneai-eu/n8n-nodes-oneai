@@ -97,11 +97,55 @@ describe('Create Response', () => {
 		assert.equal(ctx.calls.filter((c) => c.method === 'DELETE').length, 0);
 	});
 
-	it('deletes the chat it created when asked', async () => {
+	it('deletes the chat it created when asked, and says the chat is gone', async () => {
 		const ctx = context(createParams({ chatOptions: { deleteChat: true } }), oneAi);
 		const out = await create.execute.call(ctx, 0);
 		assert.equal(at(ctx.calls, 'DELETE', '/api/chats/chat-1').length, 1);
 		assert.equal(out[0].json.text, 'answer');
+		assert.equal(out[0].json.chatDeleted, true);
+	});
+
+	it('does not claim a deletion that did not happen', async () => {
+		const kept = context(createParams(), oneAi);
+		assert.equal('chatDeleted' in (await create.execute.call(kept, 0))[0].json, false);
+		const failed = context(createParams({ chatOptions: { deleteChat: true } }), (o) => {
+			if (o.method === 'DELETE') throw new Error('nope');
+			return oneAi(o);
+		});
+		assert.equal('chatDeleted' in (await create.execute.call(failed, 0))[0].json, false);
+	});
+
+	it('deletes the chat it created when the turn itself fails, and raises the original error', async () => {
+		const ctx = context(createParams({ chatOptions: { deleteChat: true } }), (o) => {
+			if (path(o).endsWith('/http')) throw new Error('quota exceeded');
+			return oneAi(o);
+		});
+		await assert.rejects(() => create.execute.call(ctx, 0), /quota exceeded/);
+		assert.equal(at(ctx.calls, 'DELETE', '/api/chats/chat-1').length, 1);
+	});
+
+	it('a failing turn still raises its own error when the tidy-up fails too', async () => {
+		const ctx = context(createParams({ chatOptions: { deleteChat: true } }), (o) => {
+			if (path(o).endsWith('/http')) throw new Error('quota exceeded');
+			if (o.method === 'DELETE') throw new Error('nope');
+			return oneAi(o);
+		});
+		await assert.rejects(() => create.execute.call(ctx, 0), /quota exceeded/);
+		assert.match(ctx.hints[0].message, /could not be deleted/);
+	});
+
+	it('a failing turn leaves a chat the author gave, and a chat it was not asked to delete, alone', async () => {
+		for (const params of [
+			createParams({ associateChat: true, chatId: 'mine', chatOptions: { deleteChat: true } }),
+			createParams(),
+		]) {
+			const ctx = context(params, (o) => {
+				if (path(o).endsWith('/http')) throw new Error('quota exceeded');
+				return oneAi(o);
+			});
+			await assert.rejects(() => create.execute.call(ctx, 0));
+			assert.equal(ctx.calls.filter((c) => c.method === 'DELETE').length, 0);
+		}
 	});
 
 	it('never deletes a chat the author gave it', async () => {
@@ -220,6 +264,17 @@ describe('Workflow control', () => {
 		const ctx = context({ workflowId: 'w', removeLimit: false, maxCostEur: 2, options: {} }, () => ({}));
 		await setSpending.execute.call(ctx, 0);
 		assert.equal(ctx.calls[0].body.workflow.overspendPercent, null);
+	});
+
+	it('Set Spending refuses an Overspend Percent oneAI would refuse, as an expression can supply one', async () => {
+		for (const overspendPercent of [7.5, 0, 101, Number.NaN]) {
+			const ctx = context({ workflowId: 'w', removeLimit: false, maxCostEur: 1, options: { overspendPercent } }, () => ({}));
+			await assert.rejects(() => setSpending.execute.call(ctx, 0), /Overspend Percent/);
+			assert.equal(ctx.calls.length, 0);
+		}
+		const ok = context({ workflowId: 'w', removeLimit: false, maxCostEur: 1, options: { overspendPercent: 100 } }, () => ({}));
+		await setSpending.execute.call(ok, 0);
+		assert.equal(ok.calls[0].body.workflow.overspendPercent, 100);
 	});
 
 	it('Set Spending can remove the limit', async () => {
@@ -356,6 +411,17 @@ describe('Compliance Pattern > List keeps its Limit by paging', () => {
 		assert.equal(ctx.calls.length, 1);
 	});
 
+	it('stops on an empty page even if oneAI still says there is a next one', async () => {
+		const ctx = context({ returnAll: false, limit: 250, filters: {} }, (o) =>
+			o.qs.page === 0
+				? { patterns: [{ id: 1 }], pagination: { hasNextPage: true } }
+				: { patterns: [], pagination: { hasNextPage: true } },
+		);
+		const out = await patternList.execute.call(ctx, 0);
+		assert.equal(out.length, 1);
+		assert.equal(ctx.calls.length, 2);
+	});
+
 	it('stops when oneAI has no more, even below the Limit', async () => {
 		const ctx = context({ returnAll: false, limit: 250, filters: {} }, page(100, 120));
 		const out = await patternList.execute.call(ctx, 0);
@@ -412,6 +478,20 @@ describe('Errors keep what an author branches on', () => {
 		assert.match(loadFailure({ httpCode: '503', message: 'down' })[0].name, /HTTP 503: down/);
 		assert.match(loadFailure(new Error('ECONNREFUSED'))[0].name, /ECONNREFUSED/);
 		assert.equal(loadFailure(new Error('x'))[0].value, '');
+	});
+
+	it('a dropdown survives an error whose message is not text', () => {
+		assert.match(loadFailure({ httpCode: '500', message: { detail: 'bad' } })[0].name, /Could not load the list/);
+		assert.match(loadFailure({ message: 42 })[0].name, /42/);
+	});
+
+	it('the reference Limit stops at 100, which oneAI enforces, and Overspend Percent is a whole number', () => {
+		for (const op of [refSpaces, refFiles]) {
+			const limit = op.description[0].options.find((o) => o.name === 'limit');
+			assert.deepEqual(limit.typeOptions, { minValue: 1, maxValue: 100 });
+		}
+		const overspend = setSpending.description.find((p) => p.name === 'options').options[0];
+		assert.deepEqual(overspend.typeOptions, { minValue: 1, maxValue: 100, numberPrecision: 0 });
 	});
 });
 

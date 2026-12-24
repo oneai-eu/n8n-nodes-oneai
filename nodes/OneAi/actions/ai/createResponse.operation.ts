@@ -242,6 +242,30 @@ export const description: INodeProperties[] = [
  */
 const personalProjectOf = new WeakMap<object, Promise<string>>();
 
+/** Deletes the chat this operation made. Never throws: a failed tidy-up must not hide anything. */
+async function deleteChatQuietly(
+	this: IExecuteFunctions,
+	chatId: string,
+	what: string,
+): Promise<boolean> {
+	try {
+		await oneAiApiRequest.call(this, {
+			method: 'DELETE',
+			endpoint: `/api/chats/${encodeURIComponent(chatId)}`,
+		});
+		return true;
+	} catch (error) {
+		if (typeof this.addExecutionHints === 'function') {
+			this.addExecutionHints({
+				type: 'warning',
+				location: 'outputPane',
+				message: `${what}, but the chat ${chatId} could not be deleted: ${(error as Error).message}`,
+			});
+		}
+		return false;
+	}
+}
+
 /** A Responses-style content part. Only the text kinds can be carried by a chat message. */
 type ContentPart = string | { type?: string; text?: string };
 
@@ -428,38 +452,39 @@ export async function execute(
 		body.confirmation = additionalOptions.confirmation;
 	}
 
-	const response = await oneAiApiRequest.call(this, {
-		method: 'POST',
-		endpoint: `/api/chats/${encodeURIComponent(chatId)}/http`,
-		body,
-	});
+	const deleteWanted = createdChat && chatOptions.deleteChat === true;
+	let response: IDataObject;
+	let answered = false;
+	try {
+		response = await oneAiApiRequest.call(this, {
+			method: 'POST',
+			endpoint: `/api/chats/${encodeURIComponent(chatId)}/http`,
+			body,
+		});
+		answered = true;
+	} finally {
+		// A failed turn is when a workflow retries, and every retry would leave another chat behind.
+		// `finally` and not a re-throw: the original error goes on untouched.
+		if (!answered && deleteWanted) {
+			await deleteChatQuietly.call(this, chatId, 'The request failed');
+		}
+	}
 
 	// A turn parked at a tool call needs its chat to be decided in, and `status` is absent from
 	// answers older than the confirmation feature, which are complete.
-	const waiting = (response as IDataObject).status === 'waiting_confirmation';
-	if (createdChat && chatOptions.deleteChat === true && !waiting) {
-		try {
-			await oneAiApiRequest.call(this, {
-				method: 'DELETE',
-				endpoint: `/api/chats/${encodeURIComponent(chatId)}`,
-			});
-		} catch (error) {
-			// The answer is already in hand; losing it over a failed tidy-up would be worse.
-			if (typeof this.addExecutionHints === 'function') {
-				this.addExecutionHints({
-					type: 'warning',
-					location: 'outputPane',
-					message: `The answer is in, but the chat ${chatId} could not be deleted: ${(error as Error).message}`,
-				});
-			}
-		}
+	const waiting = response.status === 'waiting_confirmation';
+	let chatDeleted = false;
+	if (deleteWanted && !waiting) {
+		chatDeleted = await deleteChatQuietly.call(this, chatId, 'The answer is in');
 	}
 
 	return [
 		{
 			json: {
-				text: (response as IDataObject).response,
-				...(response as IDataObject),
+				text: response.response,
+				...response,
+				// `chatId` and `messageId` above name a chat that is gone now.
+				...(chatDeleted ? { chatDeleted: true } : {}),
 			},
 			pairedItem: { item: index },
 		},

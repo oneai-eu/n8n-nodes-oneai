@@ -51,7 +51,7 @@ Inference through the oneAI Gateway: chat, images, speech, embeddings, transcrip
 
 **Create Response options:** Reasoning Effort (Low, Medium, High, Extra High, Max; oneAI ignores it for models that do not reason), a time zone for timestamp formatting, and **Chat Association** — route the message through an existing oneAI chat so it carries that chat's context and history. With association off, oneAI creates a chat in your personal project for the call.
 
-**Create Response and chats it creates.** Without **Associate with Chat**, Create Response makes a new chat in your personal project for each item and leaves it there. **Delete Chat After the Answer** (under Chat Options) deletes it once the answer is back; it never deletes a chat you gave, and a failed delete is reported as a hint, not an error. Who you are is asked once per run, not once per item. **Tool Calls That Need Approval** is described under Chat.
+**Create Response and chats it creates.** Without **Associate with Chat**, Create Response makes a new chat in your personal project for each item and leaves it there. **Delete Chat After the Answer** (under Chat Options) deletes it once the answer is back, and also when the request fails, so retries do not pile up chats; the item then carries `chatDeleted: true`, because its `chatId` points at a chat that is gone. It never deletes a chat you gave, and a failed delete is reported as a hint, not an error. Who you are is asked once per run, not once per item. **Tool Calls That Need Approval** is described under Chat.
 
 **Create Embedding** takes either a single text or a JSON array of texts, and offers an encoding format.
 
@@ -221,7 +221,7 @@ Browse hub spaces and files as references to attach to conversations and artifac
 | List Files  | List files accessible for attaching as references  |
 | List Spaces | List spaces accessible for attaching as references |
 
-Both take **Limit** and **Offset** to page through the answer, which carries `totalCount`. **List Spaces** also takes **Kind** (space, dataset or workspace) and lists every kind together without it.
+Both take **Limit** (1 to 100, which oneAI enforces) and **Offset** to page through the answer, which carries `totalCount`; without them oneAI's own page size applies. **List Spaces** also takes **Kind** (space, dataset or workspace) and lists every kind together without it.
 
 ### Space (21 operations)
 
@@ -265,7 +265,7 @@ Providers that authenticate through OAuth additionally need an authorization cod
 
 ### Usage (1 operation)
 
-What the AI cost, for FinOps: **Get** takes a **Start Date** and **End Date** and returns the usage and cost by day, model and, for an organization admin, member, plus storage. By default it is one item with everything oneAI returned; **Split Into Items** turns it into one item per day and model, per model, or per member and model, which a spreadsheet or database node can take as it is. The day of a per-day item is an ISO date (`2026-12-21`). A date without a time zone is read in the time zone of the n8n server. A period with no usage gives no items, not an error; the member split, though, fails for anyone who is not an organization admin, because oneAI leaves the members out for them.
+What the AI cost, for FinOps: **Get** takes a **Start Date** and **End Date** and returns the usage and cost by day, model and, for an organization admin, member, plus storage. By default it is one item with everything oneAI returned; **Split Into Items** turns it into one item per day and model, per model, or per member and model, which a spreadsheet or database node can take as it is. The day of a per-day item is an ISO date (`2026-12-21`). A date alone (`2026-12-21`) is read as midnight UTC, a date and time without a time zone in the time zone of the n8n server. A period with no usage gives no items, not an error; the member split, though, fails for anyone who is not an organization admin, because oneAI leaves the members out for them.
 
 ### Workflow (10 operations)
 

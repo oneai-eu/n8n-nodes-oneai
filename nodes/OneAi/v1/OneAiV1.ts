@@ -49,7 +49,7 @@ export function loadFailure(error: unknown): INodePropertyOptions[] {
 	if (code === 401 || code === 403) {
 		return [{ name: 'Unauthenticated', value: '' }];
 	}
-	const reason = ((error as { message?: unknown }).message ?? 'unknown error') as string;
+	const reason = String((error as { message?: unknown }).message ?? 'unknown error');
 	const where = Number.isFinite(code) && code > 0 ? `HTTP ${code}: ` : '';
 	return [{ name: `Could not load the list (${where}${reason.slice(0, 120)})`, value: '' }];
 }

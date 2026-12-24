@@ -39,7 +39,10 @@ on `main` (PR #26) and ride along in 0.5.0.
   (production has 23), and `auditLog:export` against the fixed platform (README says it is unproven
   since the fix). Found and fixed on the way: the platform keys a usage day with JavaScript Date text
   (the node now emits `2026-12-21`), and omits the member breakdown for a non-admin (the node now fails
-  with a clear message instead of returning no items). Production only on the owner's yes.
+  with a clear message instead of returning no items). A chat with no message is invisible in every
+  chat listing (list, search, space and owner filters; measured), so a chat left behind by a failed
+  turn cannot be counted from outside: that deletion is proven by unit tests only. Production only on
+  the owner's yes.
 - **BL-35 · A test harness that drives every operation through `router()`.** The 94 tests of 0.4.x
   load 12 of 88 operation files; `datasetRow` and the CSV builder have none. 0.5.0 added tests for
   what it touched, not for what it did not.
