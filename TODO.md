@@ -21,10 +21,13 @@ embedding status `noContent`, the provider picker in the editor, n8n 1.100, admi
 and the certification scanner against the published package. The 0.4.1 branch carries the typed
 response shapes (below). Everything under the 2026-09-05 frontier that follows is the 0.3.0 record.
 
-**Frontier (2026-12-23): `0.5.0` is prepared on `feat/0.5.0`, not released.** The owner chose its
+**Frontier (2026-12-24): `0.5.0` is released** (PR #28, `1710456`; npm `latest` 0.5.0, tarball 200, provenance
+attestation, 129 JS files; the published scanner **passed**). The owner chose its
 scope after three read-only analyses (`docs/ANALYSIS-2026-12-23-*.md`, untracked): the quality fixes,
 tool-call approvals, workflow control and usage. 94 working operations across 15 resources (up from 87
-and 14), 132 tests. **Live-checked on production on 2026-12-23** (own n8n container, owner's key,
+and 14), 143 tests, two `/code-review high` rounds (13 points, 11 fixed, 2 left on purpose: the
+one-item shape of the reference lists, which is BL-36 material, and Set Active defaulting to off).
+Not installed from npm into an n8n; the live check used the identical packed tarball. **Live-checked on production on 2026-12-23** (own n8n container, owner's key,
 only `zz-n8n-050-…` objects, nothing left behind): Usage, Set/Get Spending, Get/Set Active (false only),
 Create Response with Delete Chat and `park`, Get Turn, Decide Tool Call with a bogus call id, the
 reference lists and Compliance List. **Not reached:** a real parked turn decided by a person, Set Active
