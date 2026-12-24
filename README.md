@@ -150,7 +150,7 @@ Content policies for the EU AI Act: the default patterns oneAI ships, plus your 
 | Delete      | Delete a custom compliance pattern          |
 | Edit        | Edit a custom compliance pattern            |
 | List        | List default and custom compliance patterns |
-| Set Enabled | Enable or disable a compliance pattern      |
+| Set Enabled | Enable or disable a compliance pattern for the whole organization |
 
 **List** keeps a Limit above 100 by paging (oneAI allows 100 per page).
 
@@ -229,8 +229,8 @@ Hub spaces and the files in them. A space is backed by a storage provider, and t
 
 | Operation           | Description                                                                                                                                                                                                                    |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Add Team            | Add a team to a space                                                                                                                                                                                                          |
-| Add User            | Add a user to a space                                                                                                                                                                                                          |
+| Add Team            | Add a team to a space, giving every member access to its data                                                                                                                                                                                                          |
+| Add User            | Add a user to a space, giving them access to its data                                                                                                                                                                                                          |
 | Create              | Create a new space                                                                                                                                                                                                             |
 | Delete              | Delete a space                                                                                                                                                                                                                 |
 | Delete File         | Delete a file from a space                                                                                                                                                                                                     |

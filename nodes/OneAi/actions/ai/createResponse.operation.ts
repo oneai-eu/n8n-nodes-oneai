@@ -384,6 +384,16 @@ export async function execute(
 	}
 	const content = userMessages.map((m) => messageText.call(this, m.content, index)).join('\n\n');
 
+	// Read before a chat is made: a parameter that cannot be resolved must not leave one behind.
+	const chatOptions = this.getNodeParameter('chatOptions', index, {}) as {
+		timeZone?: string;
+		deleteChat?: boolean;
+	};
+	const additionalOptions = this.getNodeParameter('additionalOptions', index) as {
+		reasoningEffort?: string;
+		confirmation?: string;
+	};
+
 	let chatId: string;
 	// Only a chat this operation made is this operation's to delete.
 	let createdChat = false;
@@ -422,15 +432,6 @@ export async function execute(
 		chatId = chatResponse.chatId as string;
 	}
 
-	const chatOptions = this.getNodeParameter('chatOptions', index, {}) as {
-		timeZone?: string;
-		deleteChat?: boolean;
-	};
-	const additionalOptions = this.getNodeParameter('additionalOptions', index) as {
-		reasoningEffort?: string;
-		confirmation?: string;
-	};
-
 	const body: IDataObject = {
 		message: content,
 		model,
@@ -453,22 +454,28 @@ export async function execute(
 	}
 
 	const deleteWanted = createdChat && chatOptions.deleteChat === true;
-	let response: IDataObject;
-	let answered = false;
+	let answer: IDataObject | undefined;
+	let failure: unknown;
 	try {
-		response = await oneAiApiRequest.call(this, {
+		answer = await oneAiApiRequest.call(this, {
 			method: 'POST',
 			endpoint: `/api/chats/${encodeURIComponent(chatId)}/http`,
 			body,
 		});
-		answered = true;
-	} finally {
+	} catch (error) {
+		failure = error;
+	}
+	if (answer === undefined) {
 		// A failed turn is when a workflow retries, and every retry would leave another chat behind.
-		// `finally` and not a re-throw: the original error goes on untouched.
-		if (!answered && deleteWanted) {
+		// Only a refusal (a 4xx) shows that the turn never started. After a timeout or a gateway
+		// error oneAI may still be generating, and deleting its chat then would cut the turn off.
+		const code = Number((failure as { httpCode?: unknown }).httpCode);
+		if (deleteWanted && code >= 400 && code < 500 && code !== 408) {
 			await deleteChatQuietly.call(this, chatId, 'The request failed');
 		}
+		throw failure;
 	}
+	const response: IDataObject = answer;
 
 	// A turn parked at a tool call needs its chat to be decided in, and `status` is absent from
 	// answers older than the confirmation feature, which are complete.

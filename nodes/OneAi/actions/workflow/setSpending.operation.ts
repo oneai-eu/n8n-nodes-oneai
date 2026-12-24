@@ -96,7 +96,9 @@ export async function execute(
 			);
 		}
 		const options = this.getNodeParameter('options', index, {}) as { overspendPercent?: number };
-		const percent = options.overspendPercent;
+		// A numeric string from an expression is as good as a number, as it is for the euro field.
+		const percent =
+			options.overspendPercent === undefined ? undefined : Number(options.overspendPercent);
 		// The editor limits this field, an expression does not: oneAI wants a whole 1 to 100.
 		if (percent !== undefined && (!Number.isInteger(percent) || percent < 1 || percent > 100)) {
 			throw new NodeOperationError(

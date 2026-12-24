@@ -115,22 +115,53 @@ describe('Create Response', () => {
 		assert.equal('chatDeleted' in (await create.execute.call(failed, 0))[0].json, false);
 	});
 
-	it('deletes the chat it created when the turn itself fails, and raises the original error', async () => {
-		const ctx = context(createParams({ chatOptions: { deleteChat: true } }), (o) => {
-			if (path(o).endsWith('/http')) throw new Error('quota exceeded');
-			return oneAi(o);
-		});
-		await assert.rejects(() => create.execute.call(ctx, 0), /quota exceeded/);
-		assert.equal(at(ctx.calls, 'DELETE', '/api/chats/chat-1').length, 1);
+	const failing = (httpCode) => (o) => {
+		if (path(o).endsWith('/http')) throw Object.assign(new Error('quota exceeded'), httpCode ? { httpCode } : {});
+		return oneAi(o);
+	};
+
+	it('deletes the chat it created when oneAI refuses the turn (a 4xx), and raises the original error', async () => {
+		for (const code of ['400', '403', '429']) {
+			const ctx = context(createParams({ chatOptions: { deleteChat: true } }), failing(code));
+			// The transport turns a status into n8n's own NodeApiError; it is that error that comes out.
+			await assert.rejects(() => create.execute.call(ctx, 0), (e) => e.name === 'NodeApiError' && String(e.httpCode) === code);
+			assert.equal(at(ctx.calls, 'DELETE', '/api/chats/chat-1').length, 1, code);
+		}
+	});
+
+	it('keeps the chat when the turn may still be running: a timeout, a 5xx, or no status at all', async () => {
+		for (const code of ['408', '500', '502', '504', undefined]) {
+			const ctx = context(createParams({ chatOptions: { deleteChat: true } }), failing(code));
+			await assert.rejects(() => create.execute.call(ctx, 0), (e) => e instanceof Error);
+			assert.equal(ctx.calls.filter((c) => c.method === 'DELETE').length, 0, String(code));
+		}
+	});
+
+	it('reads its options before it makes a chat, so a bad option leaves none behind', async () => {
+		const ctx = context(createParams(), oneAi);
+		const get = ctx.getNodeParameter;
+		ctx.getNodeParameter = (name, i, fallback) => {
+			if (name === 'additionalOptions') throw new Error('cannot resolve');
+			return get(name, i, fallback);
+		};
+		await assert.rejects(() => create.execute.call(ctx, 0), /cannot resolve/);
+		assert.equal(ctx.calls.filter((c) => c.method === 'POST').length, 0);
+	});
+
+	it('Set Spending accepts a numeric string for Overspend Percent', async () => {
+		const ctx = context({ workflowId: 'w', removeLimit: false, maxCostEur: 1, options: { overspendPercent: '10' } }, () => ({}));
+		await setSpending.execute.call(ctx, 0);
+		assert.equal(ctx.calls[0].body.workflow.overspendPercent, 10);
 	});
 
 	it('a failing turn still raises its own error when the tidy-up fails too', async () => {
 		const ctx = context(createParams({ chatOptions: { deleteChat: true } }), (o) => {
-			if (path(o).endsWith('/http')) throw new Error('quota exceeded');
+			if (path(o).endsWith('/http')) throw Object.assign(new Error('quota exceeded'), { httpCode: '403' });
 			if (o.method === 'DELETE') throw new Error('nope');
 			return oneAi(o);
 		});
-		await assert.rejects(() => create.execute.call(ctx, 0), /quota exceeded/);
+		// The turn's own 403 comes out, not the failed delete's error.
+		await assert.rejects(() => create.execute.call(ctx, 0), (e) => String(e.httpCode) === '403');
 		assert.match(ctx.hints[0].message, /could not be deleted/);
 	});
 
