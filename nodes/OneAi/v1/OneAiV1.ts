@@ -35,8 +35,24 @@ import * as space from '../actions/space';
 import { PROVIDER_OPTIONS, providerFilterOptions } from '../actions/space/providers';
 import * as app from '../actions/app';
 import * as workflow from '../actions/workflow';
+import * as usage from '../actions/usage';
 import * as workflowApproval from '../actions/workflowApproval';
 import { operationProperties, resourceProperty } from '../modes';
+
+/**
+ * What a dropdown shows when its list could not be loaded. Every failure used to read
+ * "Unauthenticated", so a 5xx, a timeout or a wrong base URL sent the author to re-check a key
+ * that was fine. A 401 or 403 still says so; anything else names what happened.
+ */
+export function loadFailure(error: unknown): INodePropertyOptions[] {
+	const code = Number((error as { httpCode?: unknown }).httpCode);
+	if (code === 401 || code === 403) {
+		return [{ name: 'Unauthenticated', value: '' }];
+	}
+	const reason = String((error as { message?: unknown }).message ?? 'unknown error');
+	const where = Number.isFinite(code) && code > 0 ? `HTTP ${code}: ` : '';
+	return [{ name: `Could not load the list (${where}${reason.slice(0, 120)})`, value: '' }];
+}
 
 export class OneAiV1 implements INodeType {
 	description: INodeTypeDescription;
@@ -74,6 +90,7 @@ export class OneAiV1 implements INodeType {
 				...project.description,
 				...reference.description,
 				...space.description,
+				...usage.description,
 				...workflow.description,
 				...workflowApproval.description,
 			],
@@ -106,8 +123,8 @@ export class OneAiV1 implements INodeType {
 						value: m.id,
 						description: m.description,
 					}));
-				} catch {
-					return [{ name: 'Unauthenticated', value: '' }];
+				} catch (error) {
+					return loadFailure(error);
 				}
 			},
 			async getSpaceProviders(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
@@ -154,8 +171,8 @@ export class OneAiV1 implements INodeType {
 						if (response.hasNextPage !== true || workflows.length === 0) break;
 					}
 					return options.sort((a, b) => a.name.localeCompare(b.name));
-				} catch {
-					return [{ name: 'Unauthenticated', value: '' }];
+				} catch (error) {
+					return loadFailure(error);
 				}
 			},
 			async getImageModels(this: ILoadOptionsFunctions): Promise<INodePropertyOptions[]> {
@@ -190,8 +207,8 @@ export class OneAiV1 implements INodeType {
 						});
 					}
 					return options;
-				} catch {
-					return [{ name: 'Unauthenticated', value: '' }];
+				} catch (error) {
+					return loadFailure(error);
 				}
 			},
 		},

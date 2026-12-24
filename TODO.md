@@ -21,6 +21,46 @@ embedding status `noContent`, the provider picker in the editor, n8n 1.100, admi
 and the certification scanner against the published package. The 0.4.1 branch carries the typed
 response shapes (below). Everything under the 2026-09-05 frontier that follows is the 0.3.0 record.
 
+**Frontier (2026-12-23): `0.5.0` is prepared on `feat/0.5.0`, not released.** The owner chose its
+scope after three read-only analyses (`docs/ANALYSIS-2026-12-23-*.md`, untracked): the quality fixes,
+tool-call approvals, workflow control and usage. 94 working operations across 15 resources (up from 87
+and 14), 132 tests. **Live-checked on production on 2026-12-23** (own n8n container, owner's key,
+only `zz-n8n-050-…` objects, nothing left behind): Usage, Set/Get Spending, Get/Set Active (false only),
+Create Response with Delete Chat and `park`, Get Turn, Decide Tool Call with a bogus call id, the
+reference lists and Compliance List. **Not reached:** a real parked turn decided by a person, Set Active
+on, other users' workflows, Compliance paging past 100, `auditLog:export`. The typed shapes of 0.4.1 are
+on `main` (PR #26) and ride along in 0.5.0.
+
+**Open after 0.5.0:**
+
+- **BL-34 · Finish the live check of 0.5.0.** Most of it ran on production on 2026-12-23 (see the
+  Frontier). Still open, best on devtest with a throwaway member: park a turn and decide it (needs a
+  confirmable tool in the project), Set Active on with a trigger, Compliance List past 100 patterns
+  (production has 23), and `auditLog:export` against the fixed platform (README says it is unproven
+  since the fix). Found and fixed on the way: the platform keys a usage day with JavaScript Date text
+  (the node now emits `2026-12-21`), and omits the member breakdown for a non-admin (the node now fails
+  with a clear message instead of returning no items). A chat with no message is invisible in every
+  chat listing (list, search, space and owner filters; measured), so a chat left behind by a failed
+  turn cannot be counted from outside: that deletion is proven by unit tests only. Production only on
+  the owner's yes.
+- **BL-35 · A test harness that drives every operation through `router()`.** The 94 tests of 0.4.x
+  load 12 of 88 operation files; `datasetRow` and the CSV builder have none. 0.5.0 added tests for
+  what it touched, not for what it did not.
+- **BL-36 · `typeVersion` 2 with pickers** (space, chat, project, table). The biggest convenience gain
+  and the one real compatibility risk: ID fields are free text today, 42 times for `spaceId`. Needs
+  the owner's ruling and its own release (CLAUDE.md, "Two version numbers").
+- **BL-37 · Workflow webhook ingress** (create, rotate, read the request log, send) and **Meetings**
+  (staging only; do not ship before production has it). The webhook's 202 carries no `runId` (an
+  oneAI finding), so the node would have to recover it from the request log.
+- **BL-38 · Create Response through the gateway** (`/api/openai/v1/responses`): system messages,
+  temperature, tools, structured output, image input. Today it uses the hub chat API and so cannot
+  carry any of them, and a gateway-only key probably cannot use it at all (inferred, not run).
+- **Findings for oneAI**, to hand over: the workflow webhook's 202 has no `runId` and the spec lists
+  its response as octet-stream while omitting the required `X-Webhook-Secret` header; `/api/mcp` is
+  the only retrieval API and has no schema; the runs list has no since/status filter and keeps 20
+  finished runs; `/chats/{id}/http` has no idempotency key; the audit `pageSize` is still clamped
+  silently to 30; there is no REST endpoint to redact or scan text.
+
 **Open for 0.4.1 and after (owner decides the scope — `OWNER-11`):**
 
 - **BL-29 · Approval trigger.** A polling trigger for "a step is waiting for a person"
@@ -33,7 +73,7 @@ response shapes (below). Everything under the 2026-09-05 frontier that follows i
 - **BL-31 · The certification scanner against the published 0.4.0.** ✅ **Closed 2026-12-23.**
   `npx @n8n/scan-community-package @oneai-eu/n8n-nodes-oneai` passed all checks (provenance, source
   `44ea9fc`, analysis). The local `--no-inline-config` run's one finding (`require-continue-on-fail`,
-  `OneAiV1.ts:203`) does not fail the real scanner. Repeat after each release that changes `nodes/`.
+  `OneAiV1.ts`, line 203 in 0.4.0 and 220 in 0.5.0) does not fail the real scanner. Repeat after each release that changes `nodes/`.
 - **BL-32 · Live-verify what 0.4.0 did not reach** (list above). Cancellation and a failing poll need
   a stopped execution and an injected 5xx; the rest need an n8n UI.
 - **BL-33 · PR #21, the image operations.** Still open; image models changed under it (`gpt-image-2`).
@@ -80,7 +120,10 @@ followed by `docker restart oneai-devtest-n8n` on the host. The `rm -rf` is not 
 
 ## ▶ Needs the owner — blocking nothing, but nobody else can rule
 
-- **OWNER-11 · What goes into the next release.** Candidates: the typed response shapes (done on the
+- ✅ **OWNER-11 · RULED 2026-12-23** (scope of 0.5.0: fixes, tool-call approvals, workflow control,
+  usage). The text below is the question as it stood. Still open for the owner: BL-30 (CI), BL-33
+  (images), BL-36 (`typeVersion` 2).
+- **OWNER-11 · (as asked) What goes into the next release.** Candidates: the typed response shapes (done on the
   0.4.1 branch, internal only), BL-29 approval trigger (new surface, second node file), BL-30 CI
   (changes `.github/workflows/`), BL-33 images (BL-31, the scanner run, is done). The typed shapes
   are on `main` since PR #26 (`855e57e`) with `package.json` still at 0.4.0 — no release has been cut

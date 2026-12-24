@@ -28,7 +28,7 @@ Turning **Gateway Only** on hides the hub-only resources. A workflow built again
 
 ## Supported Resources & Operations
 
-**87 working operations across 14 resources.** The dropdown lists one more, Update Schema, which oneAI removed and which only returns an error. The tables below are derived from `nodes/OneAi/modes.ts`, the same file the node's **Resource** and **Operation** dropdowns are built from, and they follow the order the dropdown shows. Names and descriptions are the ones the dropdown shows, verbatim. Operations that exist as source files but are not dispatched are not listed here, because they ship to nobody.
+**94 working operations across 15 resources.** The dropdown lists one more, Update Schema, which oneAI removed and which only returns an error. The tables below are derived from `nodes/OneAi/modes.ts`, the same file the node's **Resource** and **Operation** dropdowns are built from, and they follow the order the dropdown shows. Names and descriptions are the ones the dropdown shows, verbatim. Operations that exist as source files but are not dispatched are not listed here, because they ship to nobody.
 
 ### AI (8 operations)
 
@@ -50,6 +50,8 @@ Inference through the oneAI Gateway: chat, images, speech, embeddings, transcrip
 - **JSON** — full control for complex conversations, images, etc.
 
 **Create Response options:** Reasoning Effort (Low, Medium, High, Extra High, Max; oneAI ignores it for models that do not reason), a time zone for timestamp formatting, and **Chat Association** — route the message through an existing oneAI chat so it carries that chat's context and history. With association off, oneAI creates a chat in your personal project for the call.
+
+**Create Response and chats it creates.** Without **Associate with Chat**, Create Response makes a new chat in your personal project for each item and leaves it there. **Delete Chat After the Answer** (under Chat Options) deletes it once the answer is back, and also when the request fails, so retries do not pile up chats; the item then carries `chatDeleted: true`, because its `chatId` points at a chat that is gone. It never deletes a chat you gave, and a failed delete is reported as a hint, not an error. Who you are is asked once per run, not once per item. **Tool Calls That Need Approval** is described under Chat.
 
 **Create Embedding** takes either a single text or a JSON array of texts, and offers an encoding format.
 
@@ -103,24 +105,28 @@ The compliance record oneAI keeps for EU AI Act purposes: which pattern matched 
 
 **Export** writes the archive into a binary property, so n8n's own **Compression** and **Extract from File** nodes open it without a second tool. All ten columns are on by default, because an audit export is opened to answer who did what; three of them — **User ID**, **Matched Text** and **Reasoning** — carry personal data or reproduce the content that triggered a pattern, and deselecting them is one click.
 
-🔴 **`Export` does not currently work against oneAI.** On the oneAI build tested on 2026-09-04, `POST /api/audit/logs/export` answers **HTTP 500** for every request shape — a database defect on the oneAI side (`column reference "org_id" is ambiguous`) that affects every caller, not only this node. The operation is implemented against the published API contract and its archive was proven to open in the Compression node against a local stub, but it has never returned a real archive. It is reported to the oneAI API owners.
+**`Export` and the oneAI defect it used to hit.** On the oneAI build tested on 2026-09-04, `POST /api/audit/logs/export` answered **HTTP 500** for every request (`column reference "org_id" is ambiguous`, a database defect on the oneAI side). oneAI fixed it on 2026-10-04, and the fix is part of the production release `v2026.12.13`. This node's `Export` was written against the published API contract and its archive was proven to open in the Compression node against a local stub; **it has not been re-run against a real oneAI since the fix**, so treat the first real archive as unproven and check that it opens.
 
-### Chat (10 operations)
+### Chat (12 operations)
 
 Create and manage AI chat conversations in the hub, and get the files and images a chat produced back out of it.
 
 | Operation           | Description                                                                                                                                                                    |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Create              | Create a new chat                                                                                                                                                              |
+| Decide Tool Call    | Approve or decline a tool call a chat turn is waiting on. Approving lets the AI carry out what the tool does, on your account.                                                |
 | Delete              | Delete a chat                                                                                                                                                                  |
 | Export              | Export a chat as a Markdown document                                                                                                                                           |
 | Get                 | Get chat history                                                                                                                                                               |
 | Get Blob            | Download an image or file that a chat produced, as binary data. Get returns the blob IDs, on the parts of its assistant messages.                                               |
 | Get Blob URL        | Generate a pre-authenticated URL for a chat blob. The link is signed and time-limited, needs no oneAI credential, and is stored in the execution data.                          |
+| Get Turn            | Read where a chat turn stands: waiting for a tool call to be decided, or done with its answer                                                                                  |
 | List                | List chats with optional filtering                                                                                                                                             |
 | Rate Message        | Rate an assistant message thumbs up or down. Removing a rating is not part of this node, although the API supports it.                                                          |
 | Save Blob to Space  | Save a chat blob into a space as a file, without moving the bytes through n8n                                                                                                  |
 | Update              | Update chat details (rename, switch branch, or set persona/agent)                                                                                                              |
+
+**Tool calls that need a person's yes.** When the AI in a chat wants to use a tool that needs confirmation, oneAI **refuses the call and answers without it** unless told otherwise, and it says nothing about it to the workflow. In **AI > Create Response**, the option **Tool Calls That Need Approval: Wait for Approval** changes that: the turn stops at the call, and the output carries `status: "waiting_confirmation"`, the `messageId` and `pendingConfirmations` (each with `callId`, `name`, `arguments`, and for some a `methodRisk`). Show that to a person, then answer it with **Chat > Decide Tool Call** (`callId`, **Approve** on or off). With **Wait for the Answer** on, the decision returns the finished turn, waiting 90 seconds at most; otherwise read it later with **Chat > Get Turn**. A parked call waits 24 hours, and a new message to the chat skips it. Parked turns keep their chat, so **Delete Chat After the Answer** does not delete them. 🔴 **Approving runs the call on your account.** Decide Tool Call is reachable by a model that has this node as a tool, so an agent could approve its own calls: keep it out of an agent's reach (see below).
 
 🔴 **A chat lives in a space, and only in a space whose provider is `Project`.** Passing any other space ID — an oneAI Storage space, a oneData space — is rejected with `Chats can only be created in projects.` **List** filters by space ID for the same reason.
 
@@ -144,7 +150,9 @@ Content policies for the EU AI Act: the default patterns oneAI ships, plus your 
 | Delete      | Delete a custom compliance pattern          |
 | Edit        | Edit a custom compliance pattern            |
 | List        | List default and custom compliance patterns |
-| Set Enabled | Enable or disable a compliance pattern      |
+| Set Enabled | Enable or disable a compliance pattern for the whole organization |
+
+**List** keeps a Limit above 100 by paging (oneAI allows 100 per page).
 
 ### Dataset (7 operations)
 
@@ -213,14 +221,16 @@ Browse hub spaces and files as references to attach to conversations and artifac
 | List Files  | List files accessible for attaching as references  |
 | List Spaces | List spaces accessible for attaching as references |
 
+Both take **Limit** (1 to 100, which oneAI enforces) and **Offset** to page through the answer, which carries `totalCount`; without them oneAI's own page size applies. **List Spaces** also takes **Kind** (space, dataset or workspace) and lists every kind together without it.
+
 ### Space (21 operations)
 
 Hub spaces and the files in them. A space is backed by a storage provider, and the provider decides what the space can hold.
 
 | Operation           | Description                                                                                                                                                                                                                    |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Add Team            | Add a team to a space                                                                                                                                                                                                          |
-| Add User            | Add a user to a space                                                                                                                                                                                                          |
+| Add Team            | Add a team to a space, giving every member access to its data                                                                                                                                                                                                          |
+| Add User            | Add a user to a space, giving them access to its data                                                                                                                                                                                                          |
 | Create              | Create a new space                                                                                                                                                                                                             |
 | Delete              | Delete a space                                                                                                                                                                                                                 |
 | Delete File         | Delete a file from a space                                                                                                                                                                                                     |
@@ -253,7 +263,11 @@ Hub spaces and the files in them. A space is backed by a storage provider, and t
 
 Providers that authenticate through OAuth additionally need an authorization code and a signed state, both issued by oneAI outside n8n. Providers this node does not model as individual fields can be configured through the **Provider Options (JSON)** field.
 
-### Workflow (6 operations)
+### Usage (1 operation)
+
+What the AI cost, for FinOps: **Get** takes a **Start Date** and **End Date** and returns the usage and cost by day, model and, for an organization admin, member, plus storage. By default it is one item with everything oneAI returned; **Split Into Items** turns it into one item per day and model, per model, or per member and model, which a spreadsheet or database node can take as it is. The day of a per-day item is an ISO date (`2026-12-21`). A date alone (`2026-12-21`) is read as midnight UTC, a date and time without a time zone in the time zone of the n8n server. A period with no usage gives no items, not an error; the member split, though, fails for anyone who is not an organization admin, because oneAI leaves the members out for them.
+
+### Workflow (10 operations)
 
 Runs oneAI's multi-step agent workflows as one step of an n8n workflow. The **Workflow** field is a list of *your own* workflows (oneAI shows a workflow only to the person who created it; the ID of somebody else's is answered with "not found"), or any ID through an expression. oneAI allows 3 open runs per workflow and 10 across all of your workflows; a start beyond that is refused with a 409 and its reason.
 
@@ -265,6 +279,10 @@ Runs oneAI's multi-step agent workflows as one step of an n8n workflow. The **Wo
 | List | Your own workflows, filterable by status, search and tag IDs. `graph` is dropped by default |
 | List Runs | The recent runs of one workflow |
 | Cancel Run | Stops a running run |
+| Get | One workflow: whether it is on, its tags, when it runs next. The canvas is dropped unless **Include Canvas** is on |
+| Set Active | Switches a workflow on or off. 🔴 **On** lets its triggers (a schedule, an app event) start runs by themselves, and every run costs money; off stops them, a run by hand still works. It is refused with a reason when the workflow is archived, has no trigger of its own or could not run now |
+| Get Spending | The most one run may cost, for the workflow and each of its agents, and the median of what recent runs cost. Amounts are micro-cents: 100,000,000 is one euro |
+| Set Spending | Sets that limit in euro, with an optional **Overspend Percent**, or **Remove Limit**. Only the workflow's own limit is set, never an agent's. It applies from the next step a run starts. 🔴 Removing the limit lets a run cost any amount |
 
 **Wait For Completion** polls until the run is finished **or is waiting for a person** (an approval or input step would otherwise hang until the timeout), with a **Timeout** (default 300 s) and a **Poll Interval** (default 5 s). A timeout is not an error: the run goes on in oneAI and the output carries its current status and `timedOut: true`.
 
@@ -387,7 +405,12 @@ An operation's **action** string is literally the description the model reads, w
 - **`Chat > Export` with Include Redacted Values switched on** returns the original values that compliance redaction removed. The switch is off by default and the node sends the flag only when it is on, but an agent that sets parameters can set this one.
 - **`Audit Log > Export`** produces a ZIP of audit records. All ten columns are included by default, among them **User ID** (personal data), **Matched Text** (the content that triggered the pattern) and **Reasoning** (which can quote the content it judged). Deselect what an audience does not need.
 - **`Chat > Get Blob URL`** returns a signed link that needs **no oneAI credential** and lives for an hour. Anyone holding it — anyone who can open the execution, or read n8n's database — can fetch the blob until it expires, without an account and without membership of the space. Prefer `Chat > Get Blob`, which returns the bytes as binary data, when the link does not need to leave n8n.
-- **Destructive operations** — `Chat > Delete`, `Space > Delete File`, `Space > Remove User`, `Space > Remove Team`, and `Chat > Save Blob to Space` with **Replace** on — do what they say, with no confirmation step.
+- **`Chat > Decide Tool Call`** approves a tool call that oneAI parked for a person. A model that has this node as a tool can approve its own calls. Keep it out of an agent's toolset and drive it from a branch a person controls.
+- **`Workflow Approval > Decide`** does the same for a workflow's approval steps, with the same caveat.
+- **`Compliance Pattern > Set Enabled`** switches a pattern on or off **for the whole organization**, not for the workflow that calls it.
+- **`Space > Add User` and `Space > Add Team`** give people access to a space's data. **`Project > Update`** changes a project's settings.
+- **`Workflow > Set Active`** lets a workflow's triggers start runs by themselves, and **`Workflow > Set Spending`** can remove a workflow's cost limit.
+- **Destructive operations** — `Chat > Delete`, `Space > Delete`, `Space > Delete File`, `Space > Remove User`, `Space > Remove Team`, `Artifact > Delete`, `Dataset Row > Delete`, and `Chat > Save Blob to Space` with **Replace** on — do what they say, with no confirmation step. (`Dataset > Delete` asks for the table name twice; that guards against a typo, not against an agent.)
 
 The credential is the real boundary here, not the node: an agent can do what the API key can do. If that is too much, give the agent a credential for a oneAI user who is not an organization admin — `Audit Log > Review` is admin-only server-side.
 

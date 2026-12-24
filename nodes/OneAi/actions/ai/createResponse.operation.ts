@@ -148,6 +148,27 @@ export const description: INodeProperties[] = [
 				description:
 					'How much reasoning effort the model should use. oneAI ignores it for models that do not reason.',
 			},
+			{
+				displayName: 'Tool Calls That Need Approval',
+				name: 'confirmation',
+				type: 'options',
+				options: [
+					{
+						name: 'Refuse Them',
+						value: 'auto_deny',
+						description: 'The call is refused and the answer goes on without it. This is what oneAI does when nothing is set.',
+					},
+					{
+						name: 'Wait for Approval',
+						value: 'park',
+						description:
+							'The turn stops at the call and the output says status "waiting_confirmation". Decide it with Chat > Decide Tool Call, within 24 hours. The chat is kept.',
+					},
+				],
+				default: 'auto_deny',
+				description:
+					'What happens when the AI wants to use a tool that needs a person\'s confirmation. Without this option such a call is silently refused.',
+			},
 		],
 	},
 	{
@@ -202,9 +223,48 @@ export const description: INodeProperties[] = [
 				description:
 					'Your timezone for timestamp formatting (e.g. "Europe/Berlin"). Defaults to the server timezone if left empty.',
 			},
+			{
+				displayName: 'Delete Chat After the Answer',
+				name: 'deleteChat',
+				type: 'boolean',
+				default: false,
+				description:
+					'Whether to delete the chat this operation created once the answer is back. Without it every item leaves one chat behind. Has no effect on a chat you gave with Associate with Chat, and a turn that is waiting for approval keeps its chat.',
+			},
 		],
 	},
 ];
+
+/**
+ * The personal project of the caller, asked once per execution instead of once per item.
+ * `this` is the same object for every item of one run, so it is the cache key; a later execution
+ * has a new one and asks again.
+ */
+const personalProjectOf = new WeakMap<object, Promise<string>>();
+
+/** Deletes the chat this operation made. Never throws: a failed tidy-up must not hide anything. */
+async function deleteChatQuietly(
+	this: IExecuteFunctions,
+	chatId: string,
+	what: string,
+): Promise<boolean> {
+	try {
+		await oneAiApiRequest.call(this, {
+			method: 'DELETE',
+			endpoint: `/api/chats/${encodeURIComponent(chatId)}`,
+		});
+		return true;
+	} catch (error) {
+		if (typeof this.addExecutionHints === 'function') {
+			this.addExecutionHints({
+				type: 'warning',
+				location: 'outputPane',
+				message: `${what}, but the chat ${chatId} could not be deleted: ${(error as Error).message}`,
+			});
+		}
+		return false;
+	}
+}
 
 /** A Responses-style content part. Only the text kinds can be carried by a chat message. */
 type ContentPart = string | { type?: string; text?: string };
@@ -324,23 +384,44 @@ export async function execute(
 	}
 	const content = userMessages.map((m) => messageText.call(this, m.content, index)).join('\n\n');
 
+	// Read before a chat is made: a parameter that cannot be resolved must not leave one behind.
+	const chatOptions = this.getNodeParameter('chatOptions', index, {}) as {
+		timeZone?: string;
+		deleteChat?: boolean;
+	};
+	const additionalOptions = this.getNodeParameter('additionalOptions', index) as {
+		reasoningEffort?: string;
+		confirmation?: string;
+	};
+
 	let chatId: string;
+	// Only a chat this operation made is this operation's to delete.
+	let createdChat = false;
 	if (associateChat) {
 		chatId = this.getNodeParameter('chatId', index) as string;
 	} else {
-		const authResponse = await oneAiApiRequest.call(this, {
-			method: 'GET',
-			endpoint: '/api/auth/check',
-		});
-		// `personalProject` really is what `POST /api/chats` wants in `spaceId`: a chat can
-		// only be created in a project, and a project is a space whose provider is `project`.
-		const personalProject = authResponse.personalProject as string;
-		if (!personalProject) {
-			throw new NodeOperationError(
-				this.getNode(),
-				'Could not determine personal project ID from authentication.',
-			);
+		let lookup = personalProjectOf.get(this);
+		if (lookup === undefined) {
+			lookup = oneAiApiRequest
+				.call(this, { method: 'GET', endpoint: '/api/auth/check' })
+				.then((authResponse) => {
+					// `personalProject` really is what `POST /api/chats` wants in `spaceId`: a chat can
+					// only be created in a project, and a project is a space whose provider is `project`.
+					const found = authResponse.personalProject as string;
+					if (!found) {
+						throw new NodeOperationError(
+							this.getNode(),
+							'Could not determine personal project ID from authentication.',
+						);
+					}
+					return found;
+				});
+			personalProjectOf.set(this, lookup);
+			// A failed lookup is not remembered: the next item asks again.
+			lookup.catch(() => personalProjectOf.delete(this));
 		}
+		const personalProject = await lookup;
+		createdChat = true;
 
 		const chatName = `n8n-${new Date().toISOString().slice(0, 19).replace('T', '-')}`;
 		const chatResponse = await oneAiApiRequest.call(this, {
@@ -350,13 +431,6 @@ export async function execute(
 		});
 		chatId = chatResponse.chatId as string;
 	}
-
-	const chatOptions = this.getNodeParameter('chatOptions', index, {}) as {
-		timeZone?: string;
-	};
-	const additionalOptions = this.getNodeParameter('additionalOptions', index) as {
-		reasoningEffort?: string;
-	};
 
 	const body: IDataObject = {
 		message: content,
@@ -374,18 +448,50 @@ export async function execute(
 	if (additionalOptions.reasoningEffort) {
 		body.reasoningEffort = additionalOptions.reasoningEffort;
 	}
+	// oneAI's own default is `auto_deny`; it is only sent when the author chose something.
+	if (additionalOptions.confirmation) {
+		body.confirmation = additionalOptions.confirmation;
+	}
 
-	const response = await oneAiApiRequest.call(this, {
-		method: 'POST',
-		endpoint: `/api/chats/${encodeURIComponent(chatId)}/http`,
-		body,
-	});
+	const deleteWanted = createdChat && chatOptions.deleteChat === true;
+	let answer: IDataObject | undefined;
+	let failure: unknown;
+	try {
+		answer = await oneAiApiRequest.call(this, {
+			method: 'POST',
+			endpoint: `/api/chats/${encodeURIComponent(chatId)}/http`,
+			body,
+		});
+	} catch (error) {
+		failure = error;
+	}
+	if (answer === undefined) {
+		// A failed turn is when a workflow retries, and every retry would leave another chat behind.
+		// Only a refusal (a 4xx) shows that the turn never started. After a timeout or a gateway
+		// error oneAI may still be generating, and deleting its chat then would cut the turn off.
+		const code = Number((failure as { httpCode?: unknown }).httpCode);
+		if (deleteWanted && code >= 400 && code < 500 && code !== 408) {
+			await deleteChatQuietly.call(this, chatId, 'The request failed');
+		}
+		throw failure;
+	}
+	const response: IDataObject = answer;
+
+	// A turn parked at a tool call needs its chat to be decided in, and `status` is absent from
+	// answers older than the confirmation feature, which are complete.
+	const waiting = response.status === 'waiting_confirmation';
+	let chatDeleted = false;
+	if (deleteWanted && !waiting) {
+		chatDeleted = await deleteChatQuietly.call(this, chatId, 'The answer is in');
+	}
 
 	return [
 		{
 			json: {
-				text: (response as IDataObject).response,
-				...(response as IDataObject),
+				text: response.response,
+				...response,
+				// `chatId` and `messageId` above name a chat that is gone now.
+				...(chatDeleted ? { chatDeleted: true } : {}),
 			},
 			pairedItem: { item: index },
 		},
