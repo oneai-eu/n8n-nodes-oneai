@@ -482,7 +482,9 @@ provenance check, source fetched from `github.com/oneai-eu/n8n-nodes-oneai@44ea9
 analysed, "has passed all security checks". So the local `--no-inline-config` reproduction is
 **stricter** than the real scanner: its one remaining `require-continue-on-fail` finding does not
 fail certification. Keep running the local command (it is the only pre-publish signal) but do not
-read its one finding as a certification failure. The scanner needs the package on npm, so it can
+read its one finding as a certification failure. 🔴 **0.5.0 PASSED too (2026-12-24):** provenance,
+source `github.com/oneai-eu/n8n-nodes-oneai@1710456`, package analysed, "has passed all security
+checks", with that same one local finding. The scanner needs the package on npm, so it can
 only be run after a release. The paragraphs below are the 2026-09-05 record and are kept for the
 reasoning.
 
